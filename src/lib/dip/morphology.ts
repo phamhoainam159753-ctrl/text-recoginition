@@ -110,8 +110,23 @@ export function removeUnevenIllumination(
     return new Uint8Array(0);
   }
 
-  const bg = closeGray(gray, width, height, kernelSize);
+  let sum = 0;
+  for (let i = 0; i < gray.length; i++) {
+    sum += gray[i];
+  }
+  const mean = sum / gray.length;
+
   const out = new Uint8Array(gray.length);
+  if (mean < 100) {
+    // Dark-background image (e.g. dark UI or chalkboard): estimate dark floor via opening
+    const bg = openGray(gray, width, height, kernelSize);
+    for (let i = 0; i < gray.length; i++) {
+      out[i] = clampByte(gray[i] - bg[i] + mean);
+    }
+    return out;
+  }
+
+  const bg = closeGray(gray, width, height, kernelSize);
   for (let i = 0; i < gray.length; i++) {
     const denom = Math.max(bg[i], 1);
     out[i] = clampByte((gray[i] / denom) * 255);
