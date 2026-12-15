@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { POST, setOcrProviderFactory } from '@/app/api/ocr/route';
+import { POST } from '@/app/api/ocr/route';
+import { setOcrProviderFactory } from '@/lib/ocr/gemini-provider';
 import { MAX_IMAGE_SIZE_BYTES, type OcrResponse } from '@/types/ocr';
 
 function makeFormDataRequest(formData: FormData): Request {

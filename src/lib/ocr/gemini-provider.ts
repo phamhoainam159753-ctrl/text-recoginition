@@ -38,3 +38,13 @@ export class GeminiOcrProvider implements OcrProvider {
     };
   }
 }
+
+let providerFactoryOverride: (() => OcrProvider) | null = null;
+
+export function setOcrProviderFactory(factory: (() => OcrProvider) | null): void {
+  providerFactoryOverride = factory;
+}
+
+export function createOcrProvider(): OcrProvider {
+  return providerFactoryOverride ? providerFactoryOverride() : new GeminiOcrProvider();
+}

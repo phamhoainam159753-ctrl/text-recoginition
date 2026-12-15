@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { GeminiOcrProvider } from '@/lib/ocr/gemini-provider';
-import type { OcrProvider } from '@/lib/ocr/provider';
+import { createOcrProvider } from '@/lib/ocr/gemini-provider';
 import {
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_SIZE_BYTES,
@@ -10,16 +9,6 @@ import {
 
 const VALID_MODES = new Set<OcrMode>(['auto', 'plain', 'structured']);
 const ALLOWED_MIME_SET = new Set<string>(ALLOWED_IMAGE_TYPES);
-
-let providerFactoryOverride: (() => OcrProvider) | null = null;
-
-export function setOcrProviderFactory(factory: (() => OcrProvider) | null): void {
-  providerFactoryOverride = factory;
-}
-
-export function createOcrProvider(): OcrProvider {
-  return providerFactoryOverride ? providerFactoryOverride() : new GeminiOcrProvider();
-}
 
 function normalizeMode(rawMode: FormDataEntryValue | null): OcrMode {
   if (typeof rawMode === 'string' && VALID_MODES.has(rawMode as OcrMode)) {
