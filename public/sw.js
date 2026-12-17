@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-ocr-xla-v2';
+const CACHE_NAME = 'smart-ocr-xla-v3';
 const PRECACHE_URLS = [
   '/',
   '/icon.svg',
@@ -8,6 +8,7 @@ const PRECACHE_URLS = [
   '/tesseract/worker.min.js',
   '/tesseract/lang-data/vie.traineddata.gz',
   '/tesseract/lang-data/eng.traineddata.gz',
+  '/models/vietocr/vocab.txt',
 ];
 
 self.addEventListener('install', (event) => {
@@ -50,6 +51,8 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/_next/static/') ||
     url.pathname.startsWith('/tesseract/') ||
+    url.pathname.startsWith('/models/') ||
+    url.pathname.startsWith('/ort/') ||
     url.pathname.startsWith('/icons/') ||
     url.pathname === '/icon.svg'
   ) {

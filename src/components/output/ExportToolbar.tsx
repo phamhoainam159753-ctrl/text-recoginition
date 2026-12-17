@@ -96,6 +96,8 @@ export function ExportToolbar({
               className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 shadow-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <option value="offline">{t('ocrEngineOffline')}</option>
+              <option value="handwriting-vi">{t('ocrEngineHandwritingVi')}</option>
+              <option value="handwriting-en">{t('ocrEngineHandwritingEn')}</option>
               <option value="online" disabled={!isOnline}>
                 {t('ocrEngineOnline')}
               </option>

@@ -16,6 +16,8 @@ import type {
   OcrResponse,
 } from '@/types/ocr';
 import { recognizeTextOffline } from '@/lib/ocr/offline-tesseract';
+import { recognizeVietnameseHandwritingOffline } from '@/lib/ocr/offline-vietocr';
+import { recognizeEnglishHandwritingOffline } from '@/lib/ocr/offline-trocr';
 import { useI18n } from '@/lib/i18n';
 import { DIP_PRESETS, getPresetConfig } from '@/lib/dip/presets';
 import { runDipPipeline } from '@/lib/dip/pipeline';
@@ -310,7 +312,7 @@ export default function HomePage() {
     setOcrProgress(null);
 
     const effectiveEngine: OcrEngine =
-      ocrEngine === 'online' && isOnline ? 'online' : 'offline';
+      ocrEngine === 'online' && !isOnline ? 'offline' : ocrEngine;
 
     try {
       const blob = await imageDataToBlob(targetImageData, 'image/jpeg', 0.9);
@@ -318,6 +320,18 @@ export default function HomePage() {
 
       if (effectiveEngine === 'offline') {
         data = await recognizeTextOffline(blob, ocrMode, setOcrProgress);
+      } else if (effectiveEngine === 'handwriting-vi') {
+        data = await recognizeVietnameseHandwritingOffline(
+          targetImageData,
+          ocrMode,
+          setOcrProgress
+        );
+      } else if (effectiveEngine === 'handwriting-en') {
+        data = await recognizeEnglishHandwritingOffline(
+          targetImageData,
+          ocrMode,
+          setOcrProgress
+        );
       } else {
         const formData = new FormData();
         const uploadName =
