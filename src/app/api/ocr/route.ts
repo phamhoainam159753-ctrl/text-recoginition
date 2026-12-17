@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+
+export const maxDuration = 60;
 import { verifyAccessPin } from '@/lib/auth/pin';
 import { createOcrProvider } from '@/lib/ocr/gemini-provider';
 import {
@@ -88,7 +90,11 @@ export async function POST(request: Request): Promise<NextResponse> {
       mode,
     });
     return NextResponse.json(result, { status: 200 });
-  } catch {
+  } catch (err) {
+    console.error(
+      '[api/ocr] OCR failed:',
+      err instanceof Error ? err.message : 'Unknown error'
+    );
     return errorJson(
       {
         errorCode: 'OCR_FAILED',
