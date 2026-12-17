@@ -37,9 +37,11 @@
    npm run build
    ```
 
-## Mở nhanh 1 chạm (Local Windows)
+## Mở nhanh 1 chạm (Tự động cài đặt & chạy trên Windows)
 
-- **Mở không hiện cửa sổ CMD:** Nhấp đúp `SmartOCR XLA` ngoài Desktop (hoặc chạy `scripts/Start-SmartOCR.vbs`). Script tự kiểm tra port `3000`, khởi động ngầm bản production và mở trình duyệt ở chế độ cửa sổ ứng dụng (App Mode).
+- **Cách dùng đơn giản nhất (cho người mới):** Giải nén thư mục dự án rồi nhấp đúp vào tệp **`Mo-SmartOCR.vbs`** (hoặc biểu tượng `SmartOCR XLA` ngoài Desktop).
+  - Lần đầu mở, script tự kiểm tra Node.js, tự cài thư viện (`npm install`), tự đóng gói (`npm run build`), bật server ngầm và mở cửa sổ ứng dụng (App Mode).
+  - Từ lần thứ 2 trở đi, app mở lên tức thì và dùng **Offline (Tesseract / VietOCR / TrOCR)** hoàn toàn không cần mạng.
 - **Tạo lại shortcut Desktop (nếu cần):**
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts/create-shortcut.ps1
