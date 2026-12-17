@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { AlertCircle, Clock, Loader2 } from 'lucide-react';
-import type { OcrMode } from '@/types/ocr';
+import type { OcrEngine, OcrMode } from '@/types/ocr';
 import { useI18n } from '@/lib/i18n';
 import { countWords } from '@/lib/export/text-export';
 import { ExportToolbar } from './ExportToolbar';
@@ -12,6 +12,10 @@ interface ResultPanelProps {
   onTextChange: (val: string) => void;
   mode: OcrMode;
   onModeChange: (m: OcrMode) => void;
+  engine?: OcrEngine;
+  onEngineChange?: (engine: OcrEngine) => void;
+  isOnline?: boolean;
+  ocrProgress?: number | null;
   fileName: string;
   isLoading: boolean;
   error: string | null;
@@ -24,6 +28,10 @@ export function ResultPanel({
   onTextChange,
   mode,
   onModeChange,
+  engine,
+  onEngineChange,
+  isOnline = true,
+  ocrProgress = null,
   fileName,
   isLoading,
   error,
@@ -62,10 +70,19 @@ export function ResultPanel({
       <ExportToolbar
         mode={mode}
         onModeChange={onModeChange}
+        engine={engine}
+        onEngineChange={onEngineChange}
+        isOnline={isOnline}
         text={text}
         fileName={fileName}
         disabled={isLoading}
       />
+
+      {!isOnline && (
+        <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs font-medium text-amber-800">
+          {t('offlineNetworkHint')}
+        </div>
+      )}
 
       {error && (
         <div
@@ -86,7 +103,9 @@ export function ResultPanel({
           >
             <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
             <p className="text-xs font-medium text-slate-600">
-              {t('ocrLoadingMessage')}
+              {ocrProgress !== null
+                ? `${t('ocrOfflineProgress')} (${ocrProgress}%)...`
+                : t('ocrLoadingMessage')}
             </p>
           </div>
         )}

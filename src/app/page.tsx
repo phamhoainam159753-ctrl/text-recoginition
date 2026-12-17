@@ -8,7 +8,14 @@ import type {
   DipPresetId,
   BoundingBox,
 } from '@/types/dip';
-import type { OcrErrorResponse, OcrHistoryItem, OcrMode, OcrResponse } from '@/types/ocr';
+import type {
+  OcrEngine,
+  OcrErrorResponse,
+  OcrHistoryItem,
+  OcrMode,
+  OcrResponse,
+} from '@/types/ocr';
+import { recognizeTextOffline } from '@/lib/ocr/offline-tesseract';
 import { useI18n } from '@/lib/i18n';
 import { DIP_PRESETS, getPresetConfig } from '@/lib/dip/presets';
 import { runDipPipeline } from '@/lib/dip/pipeline';
@@ -57,10 +64,25 @@ export default function HomePage() {
 
   // OCR & Output state
   const [ocrMode, setOcrMode] = useState<OcrMode>('auto');
+  const [ocrEngine, setOcrEngine] = useState<OcrEngine>('offline');
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [ocrProgress, setOcrProgress] = useState<number | null>(null);
   const [resultText, setResultText] = useState<string>('');
   const [isOcrLoading, setIsOcrLoading] = useState<boolean>(false);
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [ocrDurationMs, setOcrDurationMs] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncOnline = () => setIsOnline(window.navigator.onLine);
+    syncOnline();
+    window.addEventListener('online', syncOnline);
+    window.addEventListener('offline', syncOnline);
+    return () => {
+      window.removeEventListener('online', syncOnline);
+      window.removeEventListener('offline', syncOnline);
+    };
+  }, []);
 
   // History state
   const [historyItems, setHistoryItems] = useState<OcrHistoryItem[]>([]);
@@ -285,46 +307,63 @@ export default function HomePage() {
 
     setIsOcrLoading(true);
     setOcrError(null);
+    setOcrProgress(null);
+
+    const effectiveEngine: OcrEngine =
+      ocrEngine === 'online' && isOnline ? 'online' : 'offline';
 
     try {
       const blob = await imageDataToBlob(targetImageData, 'image/jpeg', 0.9);
-      const formData = new FormData();
-      const uploadName = (fileName || 'processed').replace(/\.[^.]+$/, '') + '.jpg';
-      formData.append(
-        'image',
-        new File([blob], uploadName, { type: 'image/jpeg' })
-      );
-      formData.append('mode', ocrMode);
+      let data: OcrResponse;
 
-      const headers: HeadersInit = {};
-      if (accessPin) {
-        headers['x-access-pin'] = accessPin;
-      }
+      if (effectiveEngine === 'offline') {
+        data = await recognizeTextOffline(blob, ocrMode, setOcrProgress);
+      } else {
+        const formData = new FormData();
+        const uploadName =
+          (fileName || 'processed').replace(/\.[^.]+$/, '') + '.jpg';
+        formData.append(
+          'image',
+          new File([blob], uploadName, { type: 'image/jpeg' })
+        );
+        formData.append('mode', ocrMode);
 
-      const response = await fetch('/api/ocr', {
-        method: 'POST',
-        headers,
-        body: formData,
-      });
-
-      if (!response.ok) {
-        const errBody = (await response.json().catch(() => undefined)) as
-          | OcrErrorResponse
-          | undefined;
-        if (response.status === 401) {
-          if (typeof window !== 'undefined') {
-            window.localStorage.removeItem(PIN_STORAGE_KEY);
-          }
-          setAccessPin('');
-          setPinRequired(true);
-          setPinUnlocked(false);
-          setPinError(null);
+        const headers: HeadersInit = {};
+        if (accessPin) {
+          headers['x-access-pin'] = accessPin;
         }
-        setOcrError(mapApiErrorMessage(errBody));
-        return;
+
+        try {
+          const response = await fetch('/api/ocr', {
+            method: 'POST',
+            headers,
+            body: formData,
+          });
+
+          if (!response.ok) {
+            const errBody = (await response.json().catch(() => undefined)) as
+              | OcrErrorResponse
+              | undefined;
+            if (response.status === 401) {
+              if (typeof window !== 'undefined') {
+                window.localStorage.removeItem(PIN_STORAGE_KEY);
+              }
+              setAccessPin('');
+              setPinRequired(true);
+              setPinUnlocked(false);
+              setPinError(null);
+            }
+            setOcrError(mapApiErrorMessage(errBody));
+            return;
+          }
+
+          data = (await response.json()) as OcrResponse;
+        } catch {
+          // Network unreachable during online request: seamlessly fall back to offline Tesseract OCR
+          data = await recognizeTextOffline(blob, ocrMode, setOcrProgress);
+        }
       }
 
-      const data = (await response.json()) as OcrResponse;
       setResultText(data.text);
       setOcrDurationMs(data.durationMs);
 
@@ -347,9 +386,12 @@ export default function HomePage() {
       setActiveHistoryId(newId);
       await refreshHistory(historySearch);
     } catch {
-      setOcrError(t('errorNetwork'));
+      setOcrError(
+        effectiveEngine === 'offline' ? t('errorOcrFailed') : t('errorNetwork')
+      );
     } finally {
       setIsOcrLoading(false);
+      setOcrProgress(null);
     }
   }, [
     workingImageData,
@@ -357,6 +399,8 @@ export default function HomePage() {
     dipResult,
     fileName,
     ocrMode,
+    ocrEngine,
+    isOnline,
     accessPin,
     mapApiErrorMessage,
     refreshHistory,
@@ -526,6 +570,10 @@ export default function HomePage() {
               onTextChange={handleTextChange}
               mode={ocrMode}
               onModeChange={setOcrMode}
+              engine={ocrEngine === 'online' && !isOnline ? 'offline' : ocrEngine}
+              onEngineChange={setOcrEngine}
+              isOnline={isOnline}
+              ocrProgress={ocrProgress}
               fileName={fileName}
               isLoading={isOcrLoading}
               error={ocrError}
@@ -567,7 +615,7 @@ export default function HomePage() {
       />
 
       <PinGateModal
-        isOpen={pinRequired && !pinUnlocked}
+        isOpen={ocrEngine === 'online' && isOnline && pinRequired && !pinUnlocked}
         isChecking={pinChecking}
         error={pinError}
         onSubmit={handlePinSubmit}

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, FileDown, FileText } from 'lucide-react';
-import type { OcrMode } from '@/types/ocr';
+import type { OcrEngine, OcrMode } from '@/types/ocr';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 import {
   buildExportFilename,
@@ -14,6 +14,9 @@ import {
 interface ExportToolbarProps {
   mode: OcrMode;
   onModeChange: (m: OcrMode) => void;
+  engine?: OcrEngine;
+  onEngineChange?: (engine: OcrEngine) => void;
+  isOnline?: boolean;
   text: string;
   fileName: string;
   disabled?: boolean;
@@ -28,6 +31,9 @@ const OCR_MODES: ReadonlyArray<{ value: OcrMode; labelKey: I18nKey }> = [
 export function ExportToolbar({
   mode,
   onModeChange,
+  engine,
+  onEngineChange,
+  isOnline = true,
   text,
   fileName,
   disabled = false,
@@ -73,26 +79,51 @@ export function ExportToolbar({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
-      <div className="flex items-center gap-2">
-        <label
-          htmlFor="ocr-mode-select"
-          className="text-xs font-medium text-slate-600"
-        >
-          {t('ocrModeLabel')}
-        </label>
-        <select
-          id="ocr-mode-select"
-          value={mode}
-          onChange={(e) => onModeChange(e.target.value as OcrMode)}
-          disabled={disabled}
-          className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {OCR_MODES.map((item) => (
-            <option key={item.value} value={item.value}>
-              {t(item.labelKey)}
-            </option>
-          ))}
-        </select>
+      <div className="flex flex-wrap items-center gap-2">
+        {engine && onEngineChange && (
+          <div className="flex items-center gap-1.5">
+            <label
+              htmlFor="ocr-engine-select"
+              className="text-xs font-medium text-slate-600"
+            >
+              {t('ocrEngineLabel')}
+            </label>
+            <select
+              id="ocr-engine-select"
+              value={engine}
+              onChange={(e) => onEngineChange(e.target.value as OcrEngine)}
+              disabled={disabled}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 shadow-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <option value="offline">{t('ocrEngineOffline')}</option>
+              <option value="online" disabled={!isOnline}>
+                {t('ocrEngineOnline')}
+              </option>
+            </select>
+          </div>
+        )}
+
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="ocr-mode-select"
+            className="text-xs font-medium text-slate-600"
+          >
+            {t('ocrModeLabel')}
+          </label>
+          <select
+            id="ocr-mode-select"
+            value={mode}
+            onChange={(e) => onModeChange(e.target.value as OcrMode)}
+            disabled={disabled}
+            className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 shadow-xs focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {OCR_MODES.map((item) => (
+              <option key={item.value} value={item.value}>
+                {t(item.labelKey)}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="flex items-center gap-1.5">

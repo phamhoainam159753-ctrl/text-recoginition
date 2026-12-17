@@ -1,6 +1,7 @@
 import type { DipPresetId } from './dip';
 
 export type OcrMode = 'auto' | 'plain' | 'structured';
+export type OcrEngine = 'offline' | 'online';
 export type Locale = 'vi' | 'en';
 
 export type OcrErrorCode =
