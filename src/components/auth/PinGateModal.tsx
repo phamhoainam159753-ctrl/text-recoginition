@@ -57,7 +57,6 @@ export function PinGateModal({
         <form onSubmit={handleSubmit} className="space-y-3">
           <input
             type="password"
-            inputMode="numeric"
             autoFocus
             value={pinInput}
             onChange={(e) => setPinInput(e.target.value)}
