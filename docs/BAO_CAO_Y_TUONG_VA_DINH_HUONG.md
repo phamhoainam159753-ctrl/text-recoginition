@@ -103,6 +103,7 @@ flowchart TB
 
     subgraph CORE["2. Tầng Nghiệp vụ & Thuật toán Client (Core Logic)"]
         DIP["lib/dip/* (Ch.1-Ch.7 trên ImageData)"]
+        OCR_OFF["lib/ocr/offline-{tesseract,vietocr,trocr}.ts + line-cropper.ts"]
         IMG["lib/image/* (validation, canvas-utils)"]
         EXP["lib/export/* & lib/i18n/*"]
         TYPES["types/{dip,ocr}.ts"]
@@ -111,17 +112,20 @@ flowchart TB
     subgraph SERVER["3. Tầng API & Bảo mật Server (Server & AI Layer)"]
         API_OCR["api/ocr/route.ts"]
         API_PIN["api/pin/route.ts"]
-        OCR_LIB["lib/ocr/* (OcrProvider, Gemini, prompts)"]
+        OCR_LIB["lib/ocr/* (OcrProvider, Gemini + fallback, prompts)"]
         PIN_LIB["lib/auth/pin.ts (SHA-256 + timingSafeEqual)"]
     end
 
     subgraph STORAGE["4. Tầng Lưu trữ & Vận hành (Storage & Delivery)"]
         IDB["lib/storage/history-db.ts (IndexedDB)"]
+        ASSETS["public/{tesseract,models/vietocr,ort}/*"]
         PWA["app/manifest.ts & public/sw.js"]
         WIN["scripts/*.ps1 & Launcher Windows"]
     end
 
     UI --> CORE
+    OCR_OFF --> DIP
+    OCR_OFF --> ASSETS
     UI --> API_OCR
     UI --> API_PIN
     UI --> IDB
@@ -153,10 +157,10 @@ src/
 │   ├── export/text-export.ts          # Định dạng & tải xuống .txt / .md
 │   ├── i18n/                          # index.tsx (I18nProvider, useI18n), vi.ts, en.ts
 │   ├── image/                         # validation.ts, canvas-utils.ts
-│   ├── ocr/                           # provider.ts, gemini-provider.ts, prompts.ts
+│   ├── ocr/                           # provider, gemini-provider, prompts, offline-{tesseract,vietocr,trocr}, line-cropper
 │   └── storage/history-db.ts          # Giao tiếp IndexedDB (smart-ocr-xla-db)
 └── types/                             # dip.ts, ocr.ts
-public/                                # sw.js, icon.svg, icons/{icon-192, icon-512, apple-touch-icon}.png
+public/                                # sw.js, icon.svg, icons/*, tesseract/*, models/vietocr/*, ort/*
 scripts/                               # launch-local.ps1, stop-local.ps1, create-shortcut.ps1
 tests/                                 # Bộ kiểm thử đơn vị & tích hợp Vitest theo từng phân hệ
 ```
@@ -201,14 +205,20 @@ tests/                                 # Bộ kiểm thử đơn vị & tích h�
   8. **Đo lường đầu ra**: Phát hiện `textLineBoxes` (Ch.6.12), tính `histogramAfter` và ghi nhận `durationMs`.
 - **Tệp kiểm thử:** `tests/dip/dip-algorithms.test.ts`, `tests/dip/pipeline.test.ts`.
 
-#### 5.2.3. Chức năng Nhận diện Văn bản AI Vision OCR (`/api/ocr`)
-- **Mục tiêu:** Gửi ảnh đã qua tiền xử lý lên mô hình Gemini Vision ở phía server để trích xuất văn bản tiếng Việt/Anh chính xác, bảo toàn cấu trúc và không lộ API key.
-- **Thành phần Giao diện:** Khối điều khiển OCR trong `src/app/page.tsx` cho phép chọn 3 chế độ `OcrMode` (`auto`, `plain`, `structured`), hiển thị trạng thái đang xử lý và thông báo lỗi theo `OcrErrorCode`.
-- **Xử lý Server & Abstraction (`src/app/api/ocr/route.ts`, `src/lib/ocr/`, `src/types/ocr.ts`):**
-  - `src/lib/ocr/provider.ts`: Định nghĩa interface `OcrProvider` giúp tách rời giao diện khỏi nhà cung cấp AI cụ thể.
-  - `src/lib/ocr/gemini-provider.ts`: Triển khai `createOcrProvider()` sử dụng SDK `@google/genai`, đọc cấu hình `GEMINI_API_KEY` và `GEMINI_MODEL` từ biến môi trường.
-  - `src/lib/ocr/prompts.ts`: Quản lý prompt chuyên biệt cho từng `OcrMode` (đặc biệt là giữ định dạng bảng Markdown ở chế độ `structured`).
-- **Luồng dữ liệu:** Client đóng gói `FormData(image, mode)` + header `x-access-pin` → `POST /api/ocr` xác thực PIN (`401` nếu sai) → kiểm tra `GEMINI_API_KEY` (`500` nếu thiếu) → kiểm tra MIME (`400`) và dung lượng ≤ 10 MB (`413`) → gọi `provider.extractText()` → trả về JSON `OcrResponse` (`text`, `mode`, `durationMs`, `model`).
+#### 5.2.3. Chức năng Nhận diện Văn bản Đa động cơ (Offline Tesseract / VietOCR / TrOCR & Online Gemini AI)
+- **Mục tiêu:** Đảm bảo ứng dụng chạy **hoàn toàn offline** trên trình duyệt cho cả chữ in và chữ viết tay, đồng thời giữ tùy chọn AI Vision Online (Gemini) khi cần đọc bảng biểu phức tạp có kết nối mạng.
+- **Thành phần Giao diện:**
+  - `ExportToolbar.tsx` & `ResultPanel.tsx`: Cho phép chọn 4 động cơ OCR (`Offline Tesseract - Chữ in`, `Offline VietOCR - Viết tay Việt`, `Offline TrOCR - Viết tay Anh`, `Online Gemini AI`), 3 chế độ `OcrMode` (`auto`, `plain`, `structured`), hiển thị tiến độ `%` khi xử lý offline và cảnh báo khi mất mạng.
+- **Xử lý Offline trên trình duyệt (`src/lib/ocr/`):**
+  - `offline-tesseract.ts`: Dùng `tesseract.js` (WASM) kèm bộ ngôn ngữ `vie.traineddata.gz` + `eng.traineddata.gz` đặt sẵn trong `public/tesseract/` (không phụ thuộc CDN ngoài), tái sử dụng worker giữa các lần chạy.
+  - `line-cropper.ts`: Kết nối trực tiếp với XLA Chương 6.12 (`detectTextLineBoxes()`) để tách ảnh thành từng dòng chữ có padding `4px` trước khi đưa vào model chữ viết tay.
+  - `offline-vietocr.ts`: Chạy model VietOCR (`encoder_fp16.onnx`, `decoder_fp16.onnx`, `vocab.txt` tại `public/models/vietocr/`) qua `onnxruntime-web` (`public/ort/`) để giải mã từng dòng chữ viết tay tiếng Việt.
+  - `offline-trocr.ts`: Chạy `Xenova/trocr-small-handwritten` qua `@huggingface/transformers`, tự động lưu vào Browser Cache API sau lần tải đầu tiên.
+- **Xử lý Server & Abstraction (`src/app/api/ocr/route.ts`, `src/lib/ocr/`):**
+  - `provider.ts`, `gemini-provider.ts`, `prompts.ts`: Triển khai `OcrProvider` với chuỗi model dự phòng (`gemini-3.5-flash-lite` → `gemini-3-flash-preview` → `gemini-3.5-flash`) khi gặp lỗi `503`/`429`/`404`, đặt `maxDuration = 60` và không làm lộ `GEMINI_API_KEY`.
+- **Luồng dữ liệu:**
+  - **Chế độ Offline (`offline` / `handwriting-vi` / `handwriting-en`):** Ảnh sau XLA → cắt dòng qua `line-cropper.ts` (với chữ viết tay) hoặc đưa thẳng vào `Tesseract` → trả `OcrResponse` ngay trên trình duyệt (không gọi API, không yêu cầu PIN).
+  - **Chế độ Online (`online`):** Client gửi `FormData(image, mode)` + header `x-access-pin` → `POST /api/ocr` xác thực PIN (`401`) → kiểm tra key (`500`), MIME (`400`), dung lượng ≤ 10 MB (`413`) → gọi Gemini Vision; nếu mất mạng sẽ tự động fallback sang `Tesseract Offline`.
 - **Tệp kiểm thử:** `tests/ocr/prompts.test.ts`, `tests/ocr/route.test.ts`.
 
 #### 5.2.4. Chức năng Hiển thị, Chỉnh sửa & Xuất Kết quả (Output & Export)
@@ -244,7 +254,7 @@ tests/                                 # Bộ kiểm thử đơn vị & tích h�
 
 #### 5.2.8. Chức năng Cài đặt PWA Đa thiết bị & Khởi chạy 1 chạm trên Windows
 - **Mục tiêu:** Cho phép dùng ứng dụng như phần mềm độc lập trên điện thoại/máy tính qua HTTPS (PWA) và khởi động nhanh chỉ với 1 lần nhấp chuột trên Windows.
-- **Thành phần PWA:** `src/app/manifest.ts` khai báo thông tin ứng dụng web, `public/sw.js` cung cấp Service Worker, `src/components/pwa/PwaRegistrar.tsx` đăng ký Worker khi chạy trên trình duyệt, kết hợp bộ biểu tượng `public/icon.svg` và `public/icons/{icon-192.png, icon-512.png, apple-touch-icon.png}`.
+- **Thành phần PWA:** `src/app/manifest.ts` khai báo thông tin ứng dụng web, `public/sw.js` (`smart-ocr-xla-v3`) thực hiện precache trang chính cùng chiến lược cache-first cho `/_next/static/`, `/tesseract/`, `/models/` và `/ort/` để mở và dùng app khi mất mạng hoàn toàn; `src/components/pwa/PwaRegistrar.tsx` đăng ký Worker khi chạy trên trình duyệt.
 - **Bộ khởi chạy Windows 1 chạm:**
   - `Start-SmartOCR.vbs` gọi ngầm `scripts/launch-local.ps1` (không hiện cửa sổ CMD): kiểm tra port `3000`, tự động khởi động server production và mở trình duyệt ở chế độ App Mode.
   - `Stop-SmartOCR.bat` gọi `scripts/stop-local.ps1` để dừng server chạy ngầm; `scripts/create-shortcut.ps1` tạo lối tắt ngoài Desktop.
@@ -255,7 +265,7 @@ tests/                                 # Bộ kiểm thử đơn vị & tích h�
 |---|---|---|---|
 | **1. Đầu vào & Chuẩn hóa ảnh** | `ImageDropzone`, `CameraModal`, `ImageEditor` | `lib/image/validation.ts`, `lib/image/canvas-utils.ts` | `tests/image/validation.test.ts`, `tests/image/components.test.tsx` |
 | **2. XLA Engine & Lab (Ch.1–7)** | `PresetBar`, `DipLabPanel`, `BeforeAfterSlider`, `HistogramChart` | `lib/dip/*` (`pipeline`, `point`, `spatial`, `morphology`, `segmentation`, `color`, `presets`) | `tests/dip/dip-algorithms.test.ts`, `tests/dip/pipeline.test.ts` |
-| **3. AI Vision OCR** | Khối OCR trong `src/app/page.tsx` | `api/ocr/route.ts`, `lib/ocr/{provider,gemini-provider,prompts}.ts` | `tests/ocr/prompts.test.ts`, `tests/ocr/route.test.ts` |
+| **3. OCR Đa động cơ (Offline + Online)** | Khối chọn động cơ & OCR trong `ExportToolbar`, `ResultPanel`, `page.tsx` | `lib/ocr/{offline-tesseract,offline-vietocr,offline-trocr,line-cropper}.ts`, `api/ocr/route.ts`, `lib/ocr/{provider,gemini-provider,prompts}.ts` | `tests/ocr/prompts.test.ts`, `tests/ocr/route.test.ts` |
 | **4. Kết quả & Xuất tệp** | `ResultPanel`, `ExportToolbar` | `lib/export/text-export.ts` | `tests/export/result-panel.test.tsx`, `tests/export/text-export.test.ts` |
 | **5. Lịch sử cục bộ** | `HistoryDrawer` | `lib/storage/history-db.ts` (IndexedDB) | `tests/storage/history-db.test.ts` |
 | **6. Bảo mật Access PIN** | `PinGateModal` | `api/pin/route.ts`, `lib/auth/pin.ts` | `tests/auth/pin.test.ts`, `tests/ocr/route.test.ts` |
@@ -267,12 +277,13 @@ tests/                                 # Bộ kiểm thử đơn vị & tích h�
 ## 6. Kịch bản Demo khi Báo cáo (Presentation Walkthrough)
 
 Để bài báo cáo thuyết phục nhất trước giảng viên, có thể trình diễn theo 4 bước ngắn gọn (khoảng 3–5 phút):
-1. **Ca thử 1 — Ảnh chụp trang sách bị đổ bóng / ánh sáng không đều:**
-   - Dán ảnh vào app → Bật **Phòng thí nghiệm XLA** → Chọn preset **Khử bóng đổ** (hoặc bật lần lượt *Cân bằng trắng → Black-hat khử nền → Adaptive Threshold*).
-   - Kéo **thanh trượt Trước/Sau** và chỉ vào **biểu đồ Histogram** (từ phân bố hẹp/lệch chuyển sang tách rõ 2 đỉnh nền-chữ).
-   - Bật **Khung phát hiện dòng chữ** (ứng dụng Chương 6.12) để minh họa phân đoạn cấu trúc trang.
-2. **Ca thử 2 — Ảnh chữ viết tay tiếng Việt / bảng biểu phức tạp:**
-   - Chọn chế độ trích xuất **Giữ cấu trúc & bảng biểu (Markdown)** → Bấm **Nhận diện chữ** → Cho thấy kết quả bảng biểu & dấu tiếng Việt chính xác.
+1. **Ca thử 1 — So sánh A/B (Ảnh gốc vs. Sau XLA) trên OCR Offline:**
+   - Dán ảnh chụp trang sách bị đổ bóng / thiếu sáng vào app → Để preset **Ảnh gốc** và chạy **Offline (Tesseract)** để thấy chữ dễ bị sai/rớt do nền tối.
+   - Bật **Phòng thí nghiệm XLA** → Chọn preset **Khử bóng đổ** (hoặc bật *Cân bằng trắng → Black-hat khử nền → Adaptive Threshold*).
+   - Kéo **thanh trượt Trước/Sau**, chỉ vào **biểu đồ Histogram** (từ phân bố hẹp chuyển sang tách rõ 2 đỉnh nền–chữ) và chạy lại **Offline (Tesseract)** để chứng minh thuật toán XLA tự cài đặt làm tăng độ chính xác OCR rõ rệt.
+2. **Ca thử 2 — Chữ viết tay Tiếng Việt Offline (XLA Ch.6.12 + VietOCR) & Bảng biểu Online:**
+   - Bật **Khung phát hiện dòng chữ** (`detectTextLineBoxes()` — Chương 6.12) để minh họa cách hệ thống tự tách từng dòng chữ làm đầu vào cho **Offline (VietOCR - Viết tay Việt)** (hoặc **TrOCR** với tiếng Anh).
+   - Với hóa đơn/bảng biểu phức tạp, chuyển sang **Online (Gemini AI)** + chế độ **Giữ cấu trúc & bảng biểu (Markdown)** để trình diễn khả năng xuất bảng chuẩn.
 3. **Ca thử 3 — Chỉnh sửa, Xuất file & Lịch sử:**
    - Chỉnh trực tiếp văn bản, bấm **Copy**, tải `.md`, và mở **Lịch sử** để chứng minh dữ liệu được lưu cục bộ bền vững.
 4. **Chứng minh kiến trúc mở rộng:**
@@ -288,5 +299,5 @@ tests/                                 # Bộ kiểm thử đơn vị & tích h�
   - Xuất trực tiếp sang **Word (`.docx`)** và **PDF có lớp văn bản tìm kiếm được**.
 - **Giai đoạn 3 (Tính năng AI hậu xử lý & Hệ sinh thái):**
   - Dịch văn bản trực tiếp sau khi OCR, tóm tắt nội dung, trích xuất dữ liệu có cấu trúc (JSON/CSV từ hóa đơn).
-  - Tùy chọn thêm **OCR Offline** (Tesseract.js / ONNX) qua interface `OcrProvider`.
+  - Hỗ trợ nhận diện VLM cục bộ trên máy cá nhân (Ollama / Qwen2.5-VL) qua `OcrProvider` cho các trang chữ viết tay dày đặc không cần cắt dòng.
   - Đồng bộ tài khoản & lịch sử đám mây (nếu mở rộng thành sản phẩm công khai).
