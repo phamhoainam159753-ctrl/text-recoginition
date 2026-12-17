@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
-$VbsPath = Join-Path $ProjectRoot 'Start-SmartOCR.vbs'
+$VbsPath = Join-Path $PSScriptRoot 'Start-SmartOCR.vbs'
 $DesktopPath = [Environment]::GetFolderPath('Desktop')
 $ShortcutPath = Join-Path $DesktopPath 'SmartOCR XLA.lnk'
 

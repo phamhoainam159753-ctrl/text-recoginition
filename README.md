@@ -39,12 +39,12 @@
 
 ## Mở nhanh 1 chạm (Local Windows)
 
-- **Mở không hiện cửa sổ CMD:** Nhấp đúp `SmartOCR XLA` ngoài Desktop (hoặc chạy `Start-SmartOCR.vbs` / `start-app.bat`). Script tự kiểm tra port `3000`, khởi động ngầm bản production và mở trình duyệt ở chế độ cửa sổ ứng dụng (App Mode).
+- **Mở không hiện cửa sổ CMD:** Nhấp đúp `SmartOCR XLA` ngoài Desktop (hoặc chạy `scripts/Start-SmartOCR.vbs`). Script tự kiểm tra port `3000`, khởi động ngầm bản production và mở trình duyệt ở chế độ cửa sổ ứng dụng (App Mode).
 - **Tạo lại shortcut Desktop (nếu cần):**
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts/create-shortcut.ps1
   ```
-- **Tắt server chạy ngầm:** Chạy `Stop-SmartOCR.bat`.
+- **Tắt server chạy ngầm:** Chạy `scripts/Stop-SmartOCR.bat`.
 
 ## Deploy lên Vercel & Cài PWA trên Điện thoại
 
