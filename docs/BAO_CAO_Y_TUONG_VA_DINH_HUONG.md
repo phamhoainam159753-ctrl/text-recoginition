@@ -86,7 +86,185 @@ Dưới đây là mối liên hệ trực tiếp giữa **7 chương trong giáo
 
 ---
 
-## 5. Kịch bản Demo khi Báo cáo (Presentation Walkthrough)
+## 5. Định hướng Cấu trúc Kiến trúc & Chi tiết từng Chức năng của Ứng dụng
+
+Phần này trình bày rõ **kiến trúc phân tầng tổng thể**, **tổ chức mã nguồn** và **cấu trúc thiết kế chi tiết của 8 nhóm chức năng** trong **SmartOCR XLA**, làm cơ sở kỹ thuật cho báo cáo đồ án và bảo trì, mở rộng về sau.
+
+### 5.1. Kiến trúc phân tầng tổng thể & Tổ chức thư mục
+
+Ứng dụng được thiết kế theo mô hình **4 tầng tách biệt trách nhiệm (Separation of Concerns)** trên nền tảng Next.js App Router:
+
+```mermaid
+flowchart TB
+    subgraph UI["1. Tầng Giao diện (UI Layer - Client)"]
+        L["layout.tsx / page.tsx"]
+        C["components: layout, input, dip, output, history, auth, pwa"]
+    end
+
+    subgraph CORE["2. Tầng Nghiệp vụ & Thuật toán Client (Core Logic)"]
+        DIP["lib/dip/* (Ch.1-Ch.7 trên ImageData)"]
+        IMG["lib/image/* (validation, canvas-utils)"]
+        EXP["lib/export/* & lib/i18n/*"]
+        TYPES["types/{dip,ocr}.ts"]
+    end
+
+    subgraph SERVER["3. Tầng API & Bảo mật Server (Server & AI Layer)"]
+        API_OCR["api/ocr/route.ts"]
+        API_PIN["api/pin/route.ts"]
+        OCR_LIB["lib/ocr/* (OcrProvider, Gemini, prompts)"]
+        PIN_LIB["lib/auth/pin.ts (SHA-256 + timingSafeEqual)"]
+    end
+
+    subgraph STORAGE["4. Tầng Lưu trữ & Vận hành (Storage & Delivery)"]
+        IDB["lib/storage/history-db.ts (IndexedDB)"]
+        PWA["app/manifest.ts & public/sw.js"]
+        WIN["scripts/*.ps1 & Launcher Windows"]
+    end
+
+    UI --> CORE
+    UI --> API_OCR
+    UI --> API_PIN
+    UI --> IDB
+    API_OCR --> OCR_LIB
+    API_OCR --> PIN_LIB
+    API_PIN --> PIN_LIB
+```
+
+**Cây thư mục mã nguồn chính:**
+
+```text
+src/
+├── app/
+│   ├── layout.tsx, page.tsx, globals.css, manifest.ts
+│   └── api/
+│       ├── ocr/route.ts               # Endpoint POST nhận diện văn bản
+│       └── pin/route.ts               # Endpoint GET/POST kiểm tra & xác thực PIN
+├── components/
+│   ├── auth/PinGateModal.tsx          # Cổng nhập PIN bảo vệ (tùy chọn)
+│   ├── dip/                           # PresetBar, DipLabPanel, BeforeAfterSlider, HistogramChart
+│   ├── history/HistoryDrawer.tsx      # Ngăn kéo tra cứu lịch sử cục bộ
+│   ├── input/                         # ImageDropzone, CameraModal, ImageEditor
+│   ├── layout/Header.tsx              # Thanh tiêu đề, đổi ngôn ngữ VI/EN, mở lịch sử
+│   ├── output/                        # ResultPanel, ExportToolbar
+│   └── pwa/PwaRegistrar.tsx           # Đăng ký Service Worker cho PWA
+├── lib/
+│   ├── auth/pin.ts                    # Băm SHA-256 & so sánh an toàn thời gian hằng
+│   ├── dip/                           # pixel-buffer, color, point, spatial, morphology, segmentation, presets, pipeline
+│   ├── export/text-export.ts          # Định dạng & tải xuống .txt / .md
+│   ├── i18n/                          # index.tsx (I18nProvider, useI18n), vi.ts, en.ts
+│   ├── image/                         # validation.ts, canvas-utils.ts
+│   ├── ocr/                           # provider.ts, gemini-provider.ts, prompts.ts
+│   └── storage/history-db.ts          # Giao tiếp IndexedDB (smart-ocr-xla-db)
+└── types/                             # dip.ts, ocr.ts
+public/                                # sw.js, icon.svg, icons/{icon-192, icon-512, apple-touch-icon}.png
+scripts/                               # launch-local.ps1, stop-local.ps1, create-shortcut.ps1
+tests/                                 # Bộ kiểm thử đơn vị & tích hợp Vitest theo từng phân hệ
+```
+
+### 5.2. Định hướng cấu trúc chi tiết từng chức năng
+
+#### 5.2.1. Chức năng Tiếp nhận & Chuẩn hóa Ảnh đầu vào (Input & Geometry)
+- **Mục tiêu:** Cho phép đưa ảnh tài liệu vào ứng dụng linh hoạt từ nhiều nguồn (tệp máy tính, clipboard, camera) và chuẩn hóa vùng chứa chữ trước khi chạy thuật toán XLA.
+- **Thành phần Giao diện:**
+  - `ImageDropzone.tsx`: Hỗ trợ kéo-thả tệp, chọn tệp từ hộp thoại và lắng nghe sự kiện dán `Ctrl+V` / `Cmd+V`.
+  - `CameraModal.tsx`: Mở luồng camera trực tiếp qua WebRTC (`getUserMedia`) và chụp khung hình tại chỗ.
+  - `ImageEditor.tsx`: Cung cấp thao tác xoay 90° và cắt vùng quan tâm (Crop) thông qua `react-image-crop`.
+- **Xử lý & Kiểm soát dữ liệu:**
+  - `src/lib/image/validation.ts`: Kiểm tra định dạng MIME hợp lệ (`image/png`, `image/jpeg`, `image/webp`) và giới hạn dung lượng `MAX_IMAGE_SIZE_BYTES = 10 MB`.
+  - `src/lib/image/canvas-utils.ts`: Vẽ ảnh lên HTML5 Canvas, thực hiện xoay/cắt hình học, trích xuất mảng `ImageData` chuẩn cho XLA Engine và tạo ảnh thu nhỏ (thumbnail) nén để lưu lịch sử.
+- **Luồng dữ liệu:** Ảnh đầu vào → Kiểm tra hợp lệ (`validation.ts`) → Chuẩn hóa hình học (Xoay/Cắt trên Canvas) → Sinh `ImageData` gốc gửi sang tầng XLA.
+- **Tệp kiểm thử:** `tests/image/validation.test.ts`, `tests/image/components.test.tsx`.
+
+#### 5.2.2. Chức năng Tiền xử lý Ảnh số XLA Engine & Phòng thí nghiệm XLA (DIP Pipeline & Lab)
+- **Mục tiêu:** Tự cài đặt minh bạch các thuật toán Xử lý ảnh số (Chương 1–7) trên `ImageData` để làm sạch ảnh trước khi OCR, đồng thời trực quan hóa sự biến đổi của ảnh và mức xám.
+- **Thành phần Giao diện:**
+  - `PresetBar.tsx`: 5 cấu hình nhanh 1 chạm (*Ảnh gốc*, *Tài liệu rõ nét*, *Khử bóng đổ*, *Thiếu sáng / Mờ*, *Trắng đen (Scan)*).
+  - `DipLabPanel.tsx`: Bảng điều khiển bật/tắt và tinh chỉnh tham số từng bước xử lý theo đúng thứ tự các chương XLA.
+  - `BeforeAfterSlider.tsx`: Thanh trượt so sánh trực tiếp ảnh trước và sau xử lý, hỗ trợ bật lớp phủ khung dòng chữ (`textLineBoxes`).
+  - `HistogramChart.tsx`: Biểu đồ SVG hiển thị phân bố 256 mức xám trước/sau theo thời gian thực.
+- **Cấu trúc thuật toán (`src/lib/dip/` & `src/types/dip.ts`):**
+  - `pixel-buffer.ts` (Ch.1): Chuyển đổi qua lại `ImageData` ↔ mảng xám `Uint8Array`, nhân bản buffer và hàm `clampByte()`.
+  - `color.ts` (Ch.5): `applyGrayWorldWhiteBalance()` cân bằng trắng 3 kênh R/G/B.
+  - `point.ts` (Ch.2): `applyGammaLut()`, `applyClahe()` (CLAHE theo lưới ô + `clipLimit`), `computeHistogram()`.
+  - `spatial.ts` (Ch.3): `applyGaussianBlur()`, `applyMedianFilter3x3()`, `applyUnsharpMask()`.
+  - `morphology.ts` (Ch.6): `erodeGray()`, `dilateGray()`, `openGray()`, `closeGray()`, `removeUnevenIllumination()`.
+  - `segmentation.ts` (Ch.7 & Ch.6.12): `applyOtsuThreshold()`, `applyAdaptiveThreshold()` (dùng Integral Image), `estimateDeskewAngle()`, `rotateImageDataByAngle()`, `detectTextLineBoxes()`.
+  - `presets.ts` & `pipeline.ts`: Định nghĩa bộ tham số mẫu và hàm điều phối trung tâm `runDipPipeline(input, config)`.
+- **Luồng dữ liệu 8 bước trong `runDipPipeline()`:**
+  1. Tính `histogramBefore` từ ảnh xám ban đầu.
+  2. **Cân bằng trắng Gray World** (Ch.5) nếu `whiteBalance` bật.
+  3. **Tự động cân thẳng `autoDeskew`** (Ch.7): Ước lượng góc nghiêng `deskewAngleDeg` và xoay ảnh.
+  4. **Chuyển xám & Điểm ảnh** (Ch.5 & Ch.2): Áp dụng `applyGammaLut` và `applyClahe`.
+  5. **Lọc không gian** (Ch.3): Khử nhiễu (`gaussian` hoặc `median`) và làm sắc nét (`applyUnsharpMask`).
+  6. **Hình thái học** (Ch.6): Khử chiếu sáng không đều (`removeUnevenIllumination`) và phép Mở/Đóng (`openGray`/`closeGray`).
+  7. **Phân ngưỡng** (Ch.7): `applyOtsuThreshold` hoặc `applyAdaptiveThreshold`.
+  8. **Đo lường đầu ra**: Phát hiện `textLineBoxes` (Ch.6.12), tính `histogramAfter` và ghi nhận `durationMs`.
+- **Tệp kiểm thử:** `tests/dip/dip-algorithms.test.ts`, `tests/dip/pipeline.test.ts`.
+
+#### 5.2.3. Chức năng Nhận diện Văn bản AI Vision OCR (`/api/ocr`)
+- **Mục tiêu:** Gửi ảnh đã qua tiền xử lý lên mô hình Gemini Vision ở phía server để trích xuất văn bản tiếng Việt/Anh chính xác, bảo toàn cấu trúc và không lộ API key.
+- **Thành phần Giao diện:** Khối điều khiển OCR trong `src/app/page.tsx` cho phép chọn 3 chế độ `OcrMode` (`auto`, `plain`, `structured`), hiển thị trạng thái đang xử lý và thông báo lỗi theo `OcrErrorCode`.
+- **Xử lý Server & Abstraction (`src/app/api/ocr/route.ts`, `src/lib/ocr/`, `src/types/ocr.ts`):**
+  - `src/lib/ocr/provider.ts`: Định nghĩa interface `OcrProvider` giúp tách rời giao diện khỏi nhà cung cấp AI cụ thể.
+  - `src/lib/ocr/gemini-provider.ts`: Triển khai `createOcrProvider()` sử dụng SDK `@google/genai`, đọc cấu hình `GEMINI_API_KEY` và `GEMINI_MODEL` từ biến môi trường.
+  - `src/lib/ocr/prompts.ts`: Quản lý prompt chuyên biệt cho từng `OcrMode` (đặc biệt là giữ định dạng bảng Markdown ở chế độ `structured`).
+- **Luồng dữ liệu:** Client đóng gói `FormData(image, mode)` + header `x-access-pin` → `POST /api/ocr` xác thực PIN (`401` nếu sai) → kiểm tra `GEMINI_API_KEY` (`500` nếu thiếu) → kiểm tra MIME (`400`) và dung lượng ≤ 10 MB (`413`) → gọi `provider.extractText()` → trả về JSON `OcrResponse` (`text`, `mode`, `durationMs`, `model`).
+- **Tệp kiểm thử:** `tests/ocr/prompts.test.ts`, `tests/ocr/route.test.ts`.
+
+#### 5.2.4. Chức năng Hiển thị, Chỉnh sửa & Xuất Kết quả (Output & Export)
+- **Mục tiêu:** Giúp người dùng rà soát, hiệu chỉnh ngay nội dung nhận diện được và xuất sang các định dạng văn bản phổ biến.
+- **Thành phần Giao diện:**
+  - `ResultPanel.tsx`: Vùng hiển thị và chỉnh sửa văn bản trực tiếp, kèm thông tin model và thời gian xử lý.
+  - `ExportToolbar.tsx`: Các nút thao tác nhanh gồm Sao chép (Copy to Clipboard), Tải tệp `.txt` và Tải tệp `.md`.
+- **Xử lý Logic:** `src/lib/export/text-export.ts` chuẩn hóa tên tệp, tạo Blob nội dung `.txt`/`.md` và kích hoạt tải xuống an toàn phía trình duyệt.
+- **Tệp kiểm thử:** `tests/export/result-panel.test.tsx`, `tests/export/text-export.test.ts`.
+
+#### 5.2.5. Chức năng Lưu trữ & Tra cứu Lịch sử Cục bộ (Local History — IndexedDB)
+- **Mục tiêu:** Lưu bền vững kết quả OCR ngay trên trình duyệt mà không cần cơ sở dữ liệu máy chủ, đảm bảo quyền riêng tư và vượt qua giới hạn ~5 MB của `localStorage`.
+- **Thành phần Giao diện:** `HistoryDrawer.tsx` cung cấp ngăn kéo xem danh sách lịch sử, thanh tìm kiếm theo tên tệp hoặc nội dung, nạp lại bản ghi cũ và xóa từng mục/toàn bộ.
+- **Xử lý Lưu trữ (`src/lib/storage/history-db.ts`):**
+  - Khởi tạo cơ sở dữ liệu IndexedDB tên `smart-ocr-xla-db` (phiên bản `1`), object store `history` với `keyPath: 'id'` và chỉ mục `createdAt`.
+  - Cung cấp các hàm giao dịch bất đồng bộ (`saveHistoryItem`, `listHistoryItems`, xóa mục) trên mô hình dữ liệu `OcrHistoryItem` (`id`, `createdAt`, `fileName`, `thumbnailDataUrl`, `mode`, `dipPreset`, `text`).
+- **Tệp kiểm thử:** `tests/storage/history-db.test.ts` (kiểm thử với `fake-indexeddb`).
+
+#### 5.2.6. Chức năng Bảo mật Truy cập tùy chọn (Access PIN Gate)
+- **Mục tiêu:** Ngăn người lạ sử dụng trái phép API Gemini khi triển khai ứng dụng công khai trên Internet (Vercel), đồng thời vẫn cho phép mở tự do khi không đặt biến `APP_ACCESS_PIN`.
+- **Thành phần Giao diện:** `PinGateModal.tsx` hiển thị hộp thoại khóa truy cập, hỗ trợ bàn phím chữ và số trên cả thiết bị di động lẫn máy tính.
+- **Xử lý Server & Mật mã (`src/lib/auth/pin.ts`, `src/app/api/pin/route.ts`):**
+  - `pin.ts`: Cung cấp `getConfiguredPin()`, `isPinProtectionEnabled()`, và `verifyAccessPin()` (băm SHA-256 hai chuỗi rồi so sánh bằng `crypto.timingSafeEqual` để chống tấn công dò thời gian).
+  - `api/pin/route.ts`: `GET` trả `{ required: boolean }` với header `Cache-Control: no-store`; `POST` kiểm tra PIN và trả mã `200` hoặc `401`.
+- **Luồng dữ liệu:** Khi mở trang → gọi `GET /api/pin` → nếu `required: true` hiển thị `PinGateModal` → người dùng nhập PIN → `POST /api/pin` xác nhận → lưu PIN tạm trong phiên để gắn vào header `x-access-pin` khi gọi `POST /api/ocr`.
+- **Tệp kiểm thử:** `tests/auth/pin.test.ts`, `tests/ocr/route.test.ts`.
+
+#### 5.2.7. Chức năng Song ngữ (i18n) & Khung Ứng dụng
+- **Mục tiêu:** Cung cấp trải nghiệm song ngữ Việt/Anh nhất quán với bộ thuật ngữ XLA chuẩn xác trên toàn bộ giao diện.
+- **Thành phần Giao diện & Ngữ cảnh:** `src/app/layout.tsx` (nạp font `Be Vietnam Pro`, bọc `I18nProvider` và `PwaRegistrar`) và `Header.tsx` (nút chuyển đổi nhanh `VI`/`EN`, nút mở ngăn kéo Lịch sử).
+- **Xử lý Logic (`src/lib/i18n/`):** `index.tsx` xuất `I18nProvider` và hook `useI18n()`; toàn bộ nhãn giao diện được tách thành 2 từ điển độc lập `vi.ts` và `en.ts`.
+- **Tệp kiểm thử:** `tests/i18n/i18n.test.ts`.
+
+#### 5.2.8. Chức năng Cài đặt PWA Đa thiết bị & Khởi chạy 1 chạm trên Windows
+- **Mục tiêu:** Cho phép dùng ứng dụng như phần mềm độc lập trên điện thoại/máy tính qua HTTPS (PWA) và khởi động nhanh chỉ với 1 lần nhấp chuột trên Windows.
+- **Thành phần PWA:** `src/app/manifest.ts` khai báo thông tin ứng dụng web, `public/sw.js` cung cấp Service Worker, `src/components/pwa/PwaRegistrar.tsx` đăng ký Worker khi chạy trên trình duyệt, kết hợp bộ biểu tượng `public/icon.svg` và `public/icons/{icon-192.png, icon-512.png, apple-touch-icon.png}`.
+- **Bộ khởi chạy Windows 1 chạm:**
+  - `Start-SmartOCR.vbs` gọi ngầm `scripts/launch-local.ps1` (không hiện cửa sổ CMD): kiểm tra port `3000`, tự động khởi động server production và mở trình duyệt ở chế độ App Mode.
+  - `Stop-SmartOCR.bat` gọi `scripts/stop-local.ps1` để dừng server chạy ngầm; `scripts/create-shortcut.ps1` tạo lối tắt ngoài Desktop.
+
+### 5.3. Bảng tổng hợp Ánh xạ Chức năng — Module — Kiểm thử
+
+| Nhóm chức năng | Thành phần UI | Module Xử lý / API / Lưu trữ | Tệp Kiểm thử (Vitest) |
+|---|---|---|---|
+| **1. Đầu vào & Chuẩn hóa ảnh** | `ImageDropzone`, `CameraModal`, `ImageEditor` | `lib/image/validation.ts`, `lib/image/canvas-utils.ts` | `tests/image/validation.test.ts`, `tests/image/components.test.tsx` |
+| **2. XLA Engine & Lab (Ch.1–7)** | `PresetBar`, `DipLabPanel`, `BeforeAfterSlider`, `HistogramChart` | `lib/dip/*` (`pipeline`, `point`, `spatial`, `morphology`, `segmentation`, `color`, `presets`) | `tests/dip/dip-algorithms.test.ts`, `tests/dip/pipeline.test.ts` |
+| **3. AI Vision OCR** | Khối OCR trong `src/app/page.tsx` | `api/ocr/route.ts`, `lib/ocr/{provider,gemini-provider,prompts}.ts` | `tests/ocr/prompts.test.ts`, `tests/ocr/route.test.ts` |
+| **4. Kết quả & Xuất tệp** | `ResultPanel`, `ExportToolbar` | `lib/export/text-export.ts` | `tests/export/result-panel.test.tsx`, `tests/export/text-export.test.ts` |
+| **5. Lịch sử cục bộ** | `HistoryDrawer` | `lib/storage/history-db.ts` (IndexedDB) | `tests/storage/history-db.test.ts` |
+| **6. Bảo mật Access PIN** | `PinGateModal` | `api/pin/route.ts`, `lib/auth/pin.ts` | `tests/auth/pin.test.ts`, `tests/ocr/route.test.ts` |
+| **7. Song ngữ & Khung app** | `Header`, `RootLayout` (`layout.tsx`) | `lib/i18n/{index.tsx,vi.ts,en.ts}` | `tests/i18n/i18n.test.ts` |
+| **8. PWA & Windows Launcher** | `PwaRegistrar` | `app/manifest.ts`, `public/sw.js`, `scripts/*.ps1`, `Start-SmartOCR.vbs` | Kiểm tra build production (`npm run build`) |
+
+---
+
+## 6. Kịch bản Demo khi Báo cáo (Presentation Walkthrough)
 
 Để bài báo cáo thuyết phục nhất trước giảng viên, có thể trình diễn theo 4 bước ngắn gọn (khoảng 3–5 phút):
 1. **Ca thử 1 — Ảnh chụp trang sách bị đổ bóng / ánh sáng không đều:**
@@ -102,7 +280,7 @@ Dưới đây là mối liên hệ trực tiếp giữa **7 chương trong giáo
 
 ---
 
-## 6. Lộ trình Mở rộng Sau MVP (Future Roadmap)
+## 7. Lộ trình Mở rộng Sau MVP (Future Roadmap)
 
 - **Giai đoạn 2 (Mở rộng Xử lý ảnh & Tài liệu):**
   - Bổ sung lọc **Miền tần số (FFT 2D)** chạy trên Web Worker để khử nhiễu sọc màn hình (Moiré).

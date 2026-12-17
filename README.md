@@ -1,6 +1,6 @@
 # SmartOCR XLA
 
-Ứng dụng web song ngữ (Việt / Anh) kết hợp **Tiền xử lý Ảnh số (XLA — tự cài đặt bằng TypeScript trên `ImageData`)** và **Nhận diện Văn bản AI (Gemini Vision API)**.
+Ứng dụng web song ngữ (Việt / Anh) kết hợp **Tiền xử lý Ảnh số (XLA — tự cài đặt bằng TypeScript trên `ImageData`)**, **Nhận diện Văn bản Offline (Tesseract.js WASM, tiếng Việt + Anh)** và **Nhận diện Văn bản AI Online (Gemini Vision API)**.
 
 ## Tính năng chính
 
@@ -9,7 +9,9 @@
   - **5 Preset nhanh:** Ảnh gốc, Tài liệu rõ nét, Khử bóng đổ, Thiếu sáng / Mờ, Trắng đen (Scan).
   - **Phòng thí nghiệm XLA (XLA Lab):** Cân bằng trắng Gray World & Luminance (Ch.5), Gamma LUT & CLAHE (Ch.2), Gaussian / Median / Unsharp Masking (Ch.3), Khử chiếu sáng không đều & Opening/Closing (Ch.6), Phân ngưỡng Otsu / Adaptive (Integral Image), Auto Deskew & Phát hiện dòng chữ (Ch.7 & Ch.6.12).
   - **Quan sát trực quan:** Thanh trượt So sánh Trước/Sau, biểu đồ Histogram mức xám SVG thời gian thực, lớp phủ khung dòng chữ.
-- **AI Vision OCR (`/api/ocr`):** Hỗ trợ 3 chế độ (`auto`, `plain`, `structured` giữ bảng Markdown), bảo mật `GEMINI_API_KEY` phía server.
+- **Nhận diện chữ 2 chế độ (Offline + Online):**
+  - **Offline (Tesseract.js WASM):** Đóng gói sẵn bộ ngôn ngữ tiếng Việt + Anh trong `public/tesseract/`, chạy trực tiếp trên trình duyệt không cần Internet và không cần API key.
+  - **Online (Gemini Vision API `/api/ocr`):** Hỗ trợ 3 chế độ (`auto`, `plain`, `structured` giữ bảng Markdown), bảo mật `GEMINI_API_KEY` phía server và tự chuyển về Offline nếu mất mạng.
 - **Đầu ra & Lịch sử:** Chỉnh sửa trực tiếp, sao chép, tải `.txt` / `.md`, lưu và tìm kiếm lịch sử trên trình duyệt qua IndexedDB.
 
 ## Cài đặt & Chạy dự án
@@ -18,11 +20,12 @@
    ```bash
    npm install
    ```
-2. Tạo tệp `.env.local` từ `.env.example` và điền API key của bạn:
+2. *(Tùy chọn — chỉ cần nếu muốn dùng thêm chế độ AI Online)* Tạo tệp `.env.local` từ `.env.example` và điền API key của bạn:
    ```env
    GEMINI_API_KEY=your_gemini_api_key_here
-   GEMINI_MODEL=gemini-2.5-flash
+   GEMINI_MODEL=gemini-3.5-flash-lite
    ```
+   *(Nếu chỉ dùng chế độ **Offline (Tesseract)** thì có thể bỏ qua bước này.)*
 3. Chạy môi trường phát triển:
    ```bash
    npm run dev
