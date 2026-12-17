@@ -13,9 +13,11 @@ function makeFormDataRequest(formData: FormData): Request {
 
 describe('POST /api/ocr', () => {
   const originalApiKey = process.env.GEMINI_API_KEY;
+  const originalAccessPin = process.env.APP_ACCESS_PIN;
 
   beforeEach(() => {
     process.env.GEMINI_API_KEY = 'test-secret-key-do-not-leak';
+    delete process.env.APP_ACCESS_PIN;
   });
 
   afterEach(() => {
@@ -24,6 +26,11 @@ describe('POST /api/ocr', () => {
       delete process.env.GEMINI_API_KEY;
     } else {
       process.env.GEMINI_API_KEY = originalApiKey;
+    }
+    if (originalAccessPin === undefined) {
+      delete process.env.APP_ACCESS_PIN;
+    } else {
+      process.env.APP_ACCESS_PIN = originalAccessPin;
     }
     vi.restoreAllMocks();
   });
@@ -134,5 +141,50 @@ describe('POST /api/ocr', () => {
     const body = await response.json();
     expect(body.errorCode).toBe('OCR_FAILED');
     expect(body.message).not.toContain('test-secret-key-do-not-leak');
+  });
+
+  it('returns 401 UNAUTHORIZED when APP_ACCESS_PIN is set and header is missing or wrong', async () => {
+    process.env.APP_ACCESS_PIN = '2468';
+
+    const formDataMissing = new FormData();
+    formDataMissing.append('image', new File(['img'], 'a.jpg', { type: 'image/jpeg' }));
+    const resMissing = await POST(makeFormDataRequest(formDataMissing));
+    expect(resMissing.status).toBe(401);
+    const bodyMissing = await resMissing.json();
+    expect(bodyMissing.errorCode).toBe('UNAUTHORIZED');
+
+    const formDataWrong = new FormData();
+    formDataWrong.append('image', new File(['img'], 'a.jpg', { type: 'image/jpeg' }));
+    const reqWrong = new Request('http://localhost:3000/api/ocr', {
+      method: 'POST',
+      headers: { 'x-access-pin': '0000' },
+      body: formDataWrong,
+    });
+    const resWrong = await POST(reqWrong);
+    expect(resWrong.status).toBe(401);
+  });
+
+  it('allows OCR when APP_ACCESS_PIN matches x-access-pin header', async () => {
+    process.env.APP_ACCESS_PIN = '2468';
+    const extractText = vi.fn().mockResolvedValue({
+      text: 'Unlocked',
+      mode: 'auto',
+      durationMs: 12,
+      model: 'gemini-2.5-flash',
+    });
+    setOcrProviderFactory(() => ({ extractText }));
+
+    const formData = new FormData();
+    formData.append('image', new File(['img'], 'a.jpg', { type: 'image/jpeg' }));
+    const req = new Request('http://localhost:3000/api/ocr', {
+      method: 'POST',
+      headers: { 'x-access-pin': '2468' },
+      body: formData,
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.text).toBe('Unlocked');
   });
 });

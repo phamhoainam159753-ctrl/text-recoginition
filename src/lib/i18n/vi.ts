@@ -123,6 +123,16 @@ export const vi = {
   errorMissingApiKey: 'Máy chủ chưa cấu hình GEMINI_API_KEY trong tệp .env.local.',
   errorOcrFailed: 'Nhận diện văn bản thất bại. Vui lòng thử lại.',
   errorNetwork: 'Lỗi kết nối mạng tới máy chủ OCR.',
+  errorUnauthorized: 'Mã PIN truy cập không hợp lệ hoặc đã hết hạn.',
+
+  // PIN Protection
+  pinTitle: 'Nhập mã PIN truy cập',
+  pinSubtitle: 'Ứng dụng được bảo vệ bằng mã PIN để tránh dùng chung hạn mức Gemini API.',
+  pinPlaceholder: 'Nhập mã PIN...',
+  pinSubmit: 'Mở khóa',
+  pinChecking: 'Đang kiểm tra...',
+  pinInvalid: 'Mã PIN không đúng. Vui lòng thử lại.',
+  pinLockButton: 'Khóa',
 } as const;
 
 export type I18nKey = keyof typeof vi;

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { verifyAccessPin } from '@/lib/auth/pin';
 import { createOcrProvider } from '@/lib/ocr/gemini-provider';
 import {
   ALLOWED_IMAGE_TYPES,
@@ -22,6 +23,16 @@ function errorJson(body: OcrErrorResponse, status: number): NextResponse<OcrErro
 }
 
 export async function POST(request: Request): Promise<NextResponse> {
+  if (!verifyAccessPin(request.headers.get('x-access-pin'))) {
+    return errorJson(
+      {
+        errorCode: 'UNAUTHORIZED',
+        message: 'Invalid or missing access PIN.',
+      },
+      401
+    );
+  }
+
   if (!process.env.GEMINI_API_KEY?.trim()) {
     return errorJson(
       {

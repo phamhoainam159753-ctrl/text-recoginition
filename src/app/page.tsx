@@ -36,6 +36,9 @@ import { BeforeAfterSlider } from '@/components/dip/BeforeAfterSlider';
 import { HistogramChart } from '@/components/dip/HistogramChart';
 import { ResultPanel } from '@/components/output/ResultPanel';
 import { HistoryDrawer } from '@/components/history/HistoryDrawer';
+import { PinGateModal } from '@/components/auth/PinGateModal';
+
+const PIN_STORAGE_KEY = 'smart_ocr_access_pin';
 
 export default function HomePage() {
   const { t } = useI18n();
@@ -65,7 +68,85 @@ export default function HomePage() {
   const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
   const [historySearch, setHistorySearch] = useState<string>('');
 
+  // PIN gate state
+  const [pinRequired, setPinRequired] = useState<boolean>(false);
+  const [pinUnlocked, setPinUnlocked] = useState<boolean>(true);
+  const [accessPin, setAccessPin] = useState<string>('');
+  const [pinChecking, setPinChecking] = useState<boolean>(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const verifyPinWithServer = useCallback(async (pin: string): Promise<boolean> => {
+    try {
+      const res = await fetch('/api/pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const checkPinStatus = async () => {
+      try {
+        const res = await fetch('/api/pin', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { required?: boolean };
+        if (!active || !data.required) return;
+
+        setPinRequired(true);
+        const savedPin =
+          typeof window !== 'undefined'
+            ? window.localStorage.getItem(PIN_STORAGE_KEY) || ''
+            : '';
+
+        if (savedPin) {
+          const valid = await verifyPinWithServer(savedPin);
+          if (!active) return;
+          if (valid) {
+            setAccessPin(savedPin);
+            setPinUnlocked(true);
+            return;
+          }
+          window.localStorage.removeItem(PIN_STORAGE_KEY);
+        }
+
+        setPinUnlocked(false);
+      } catch {
+        // Ignore network errors on initial check; /api/ocr still enforces PIN server-side
+      }
+    };
+
+    void checkPinStatus();
+    return () => {
+      active = false;
+    };
+  }, [verifyPinWithServer]);
+
+  const handlePinSubmit = useCallback(
+    async (pin: string) => {
+      setPinChecking(true);
+      setPinError(null);
+      const valid = await verifyPinWithServer(pin);
+      setPinChecking(false);
+
+      if (valid) {
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem(PIN_STORAGE_KEY, pin);
+        }
+        setAccessPin(pin);
+        setPinUnlocked(true);
+      } else {
+        setPinError(t('pinInvalid'));
+      }
+    },
+    [verifyPinWithServer, t]
+  );
 
   const refreshHistory = useCallback(async (query?: string) => {
     try {
@@ -185,6 +266,8 @@ export default function HomePage() {
           return t('errorFileTooLarge');
         case 'MISSING_API_KEY':
           return t('errorMissingApiKey');
+        case 'UNAUTHORIZED':
+          return t('errorUnauthorized');
         default:
           return err.message || t('errorOcrFailed');
       }
@@ -204,16 +287,23 @@ export default function HomePage() {
     setOcrError(null);
 
     try {
-      const blob = await imageDataToBlob(targetImageData, 'image/png');
+      const blob = await imageDataToBlob(targetImageData, 'image/jpeg', 0.9);
       const formData = new FormData();
+      const uploadName = (fileName || 'processed').replace(/\.[^.]+$/, '') + '.jpg';
       formData.append(
         'image',
-        new File([blob], fileName || 'processed.png', { type: 'image/png' })
+        new File([blob], uploadName, { type: 'image/jpeg' })
       );
       formData.append('mode', ocrMode);
 
+      const headers: HeadersInit = {};
+      if (accessPin) {
+        headers['x-access-pin'] = accessPin;
+      }
+
       const response = await fetch('/api/ocr', {
         method: 'POST',
+        headers,
         body: formData,
       });
 
@@ -221,6 +311,15 @@ export default function HomePage() {
         const errBody = (await response.json().catch(() => undefined)) as
           | OcrErrorResponse
           | undefined;
+        if (response.status === 401) {
+          if (typeof window !== 'undefined') {
+            window.localStorage.removeItem(PIN_STORAGE_KEY);
+          }
+          setAccessPin('');
+          setPinRequired(true);
+          setPinUnlocked(false);
+          setPinError(null);
+        }
         setOcrError(mapApiErrorMessage(errBody));
         return;
       }
@@ -258,6 +357,7 @@ export default function HomePage() {
     dipResult,
     fileName,
     ocrMode,
+    accessPin,
     mapApiErrorMessage,
     refreshHistory,
     historySearch,
@@ -464,6 +564,13 @@ export default function HomePage() {
         onClearAll={handleClearHistory}
         searchQuery={historySearch}
         onSearchChange={setHistorySearch}
+      />
+
+      <PinGateModal
+        isOpen={pinRequired && !pinUnlocked}
+        isChecking={pinChecking}
+        error={pinError}
+        onSubmit={handlePinSubmit}
       />
     </div>
   );

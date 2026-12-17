@@ -125,4 +125,14 @@ export const en: Record<I18nKey, string> = {
   errorMissingApiKey: 'Server is missing GEMINI_API_KEY in .env.local.',
   errorOcrFailed: 'Text recognition failed. Please try again.',
   errorNetwork: 'Network error connecting to OCR server.',
+  errorUnauthorized: 'Access PIN is invalid or missing.',
+
+  // PIN Protection
+  pinTitle: 'Enter Access PIN',
+  pinSubtitle: 'This app is protected by an access PIN to safeguard the Gemini API quota.',
+  pinPlaceholder: 'Enter PIN...',
+  pinSubmit: 'Unlock',
+  pinChecking: 'Verifying...',
+  pinInvalid: 'Incorrect PIN. Please try again.',
+  pinLockButton: 'Lock',
 };

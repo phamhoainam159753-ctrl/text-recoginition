@@ -34,6 +34,29 @@
    npm run build
    ```
 
+## Mở nhanh 1 chạm (Local Windows)
+
+- **Mở không hiện cửa sổ CMD:** Nhấp đúp `SmartOCR XLA` ngoài Desktop (hoặc chạy `Start-SmartOCR.vbs` / `start-app.bat`). Script tự kiểm tra port `3000`, khởi động ngầm bản production và mở trình duyệt ở chế độ cửa sổ ứng dụng (App Mode).
+- **Tạo lại shortcut Desktop (nếu cần):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/create-shortcut.ps1
+  ```
+- **Tắt server chạy ngầm:** Chạy `Stop-SmartOCR.bat`.
+
+## Deploy lên Vercel & Cài PWA trên Điện thoại
+
+1. **Deploy lên Vercel:**
+   - Truy cập [vercel.com/new](https://vercel.com/new), đăng nhập bằng GitHub và import repo `phamhoainam159753-ctrl/text-recoginition`.
+   - Trong mục **Environment Variables**, thêm:
+     - `GEMINI_API_KEY`: API key Gemini của bạn.
+     - `GEMINI_MODEL`: `gemini-2.5-flash` (tùy chọn).
+     - `APP_ACCESS_PIN`: Mã PIN bảo vệ (tùy chọn, ví dụ `123456`; để trống nếu muốn mở tự do).
+   - Bấm **Deploy** để nhận đường dẫn HTTPS cố định.
+2. **Cài đặt như app (PWA):**
+   - **Android (Chrome):** Mở link Vercel → bấm menu `⋮` → **Thêm vào Màn hình chính / Cài đặt ứng dụng**.
+   - **iPhone / iPad (Safari):** Mở link Vercel → bấm nút **Chia sẻ (Share)** → **Thêm vào MH chính (Add to Home Screen)**.
+   - **Laptop (Edge / Chrome):** Bấm biểu tượng **Cài đặt ứng dụng** trên thanh địa chỉ.
+
 ## Tài liệu tham khảo
 
 - [Báo cáo Ý tưởng & Định hướng](docs/BAO_CAO_Y_TUONG_VA_DINH_HUONG.md)

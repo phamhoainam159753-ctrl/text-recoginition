@@ -7,7 +7,8 @@ export type OcrErrorCode =
   | 'INVALID_FILE'
   | 'FILE_TOO_LARGE'
   | 'MISSING_API_KEY'
-  | 'OCR_FAILED';
+  | 'OCR_FAILED'
+  | 'UNAUTHORIZED';
 
 export const ALLOWED_IMAGE_TYPES = [
   'image/png',
