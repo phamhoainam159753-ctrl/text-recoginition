@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Giải thích Chi tiết Dự án SmartOCR XLA — Từ Giáo trình đến Mã nguồn</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="mobile-bar">
+    <span class="mobile-bar__title">SmartOCR XLA — Giải thích</span>
+    <button type="button" class="menu-btn" id="menuBtn">Mục lục</button>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="Mục lục tài liệu">
+      <div class="brand">
+        <div class="brand__logo">XLA</div>
+        <div>
+          <div class="brand__name">SmartOCR XLA</div>
+          <div class="brand__sub">Tài liệu giải thích kỹ thuật &amp; giáo trình</div>
+        </div>
+      </div>
+
+      <div class="search-box">
+        <input type="search" id="navSearch" placeholder="Tìm nhanh chương, hàm, file..." aria-label="Tìm mục lục">
+      </div>
+
+      <nav>
+        <div class="nav-group">
+          <div class="nav-group__label">Tổng quan &amp; Giáo trình</div>
+          <a class="nav-link active" href="#tong-quan">Tổng quan &amp; Kiến trúc</a>
+          <a class="nav-link" href="#bang-giao-trinh">Đối chiếu Giáo trình Ch.1–7</a>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group__label">Các chức năng chính</div>
+          <a class="nav-link" href="#dau-vao">1. Đầu vào &amp; Chuẩn hóa ảnh</a>
+          <a class="nav-link" href="#pipeline-xla">2. Pipeline XLA 8 bước</a>
+          <a class="nav-link" href="#chuong-xla">2.1 Chi tiết Chương 1–7</a>
+          <a class="nav-link" href="#preset-lab">2.2 Preset &amp; Mini XLA Lab</a>
+          <a class="nav-link" href="#ocr-da-dong-co">3. OCR Đa động cơ (Offline/Online)</a>
+          <a class="nav-link" href="#xuat-ket-qua">4. Hiển thị, Sửa &amp; Xuất tệp</a>
+          <a class="nav-link" href="#lich-su">5. Lịch sử cục bộ (IndexedDB)</a>
+          <a class="nav-link" href="#bao-mat-pin">6. Bảo mật Access PIN</a>
+          <a class="nav-link" href="#i18n">7. Song ngữ VI / EN (i18n)</a>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group__label">Vận hành &amp; Khởi tạo</div>
+          <a class="nav-link" href="#offline-online">8. Chạy Offline vs. Online &amp; PWA</a>
+          <a class="nav-link" href="#khoi-tao">9. Khởi tạo, Windows &amp; Vercel</a>
+          <a class="nav-link" href="#kiem-thu">10. Ánh xạ Module &amp; Kiểm thử</a>
+        </div>
+      </nav>
+
+      <div class="sidebar__foot">
+        Toàn bộ kiến thức, tên hàm, hằng số và đoạn code trên trang này được đối chiếu trực tiếp từ mã nguồn thực tế <code>src/</code>, <code>public/</code>, <code>scripts/</code> và <code>docs/</code> của dự án.
+      </div>
+    </aside>
+
+    <main class="content">
+      <section class="hero">
+        <div class="hero__eyebrow">Bám sát mã nguồn &amp; giáo trình Xử lý ảnh số</div>
+        <h1>Giải thích Chi tiết Từng Chức năng — SmartOCR XLA</h1>
+        <p>
+          Trang web tĩnh độc lập giúp trình bày và vấn đáp chính xác cách <strong>SmartOCR XLA</strong> hoạt động:
+          mỗi chức năng dùng kiến thức nào trong giáo trình Xử lý ảnh số (Chương 1 → Chương 7), trải qua những công đoạn nào để tạo ra kết quả,
+          trích đoạn code thực tế đang chạy trong repo, cũng như cách khởi tạo và vận hành <strong>Offline / Online</strong>.
+        </p>
+        <div class="stat-row">
+          <div class="stat">
+            <div class="stat__num">8 nhóm</div>
+            <div class="stat__label">Chức năng hoàn chỉnh</div>
+          </div>
+          <div class="stat">
+            <div class="stat__num">Ch.1–Ch.7</div>
+            <div class="stat__label">XLA tự cài trên ImageData</div>
+          </div>
+          <div class="stat">
+            <div class="stat__num">3 + 1 Engine</div>
+            <div class="stat__label">3 Offline + 1 Gemini Online</div>
+          </div>
+          <div class="stat">
+            <div class="stat__num">5 Preset</div>
+            <div class="stat__label">Cấu hình tiền xử lý nhanh</div>
+          </div>
+          <div class="stat">
+            <div class="stat__num">100% Static</div>
+            <div class="stat__label">Mở trực tiếp, không cần server</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TỔNG QUAN -->
+      <section class="doc-section" id="tong-quan">
+        <div class="doc-section__header">
+          <h2>Tổng quan &amp; Kiến trúc 4 Tầng</h2>
+          <span class="badge badge--blue">Separation of Concerns</span>
+        </div>
+        <p>
+          Thay vì đẩy thẳng ảnh chụp thô (bị đổ bóng, thiếu sáng, ám vàng, nghiêng hoặc nhiễu hạt) vào một mô hình AI như "hộp đen",
+          SmartOCR XLA thiết kế theo mô hình <strong>Pipeline lai (Hybrid Pipeline)</strong>: tầng tiền xử lý ảnh số cổ điển (tự cài đặt bằng TypeScript thuần trên mảng pixel <code>ImageData</code>, không gọi hàm hộp đen của OpenCV) làm sạch ảnh trước, rồi mới chuyển sang tầng OCR (Offline trên trình duyệt hoặc AI Online qua server).
+        </p>
+
+        <div class="grid-2">
+          <div class="card">
+            <h4>1. Tầng Giao diện (UI Layer — Client) <span class="badge badge--gray">React 19</span></h4>
+            <p><code>src/app/layout.tsx</code>, <code>page.tsx</code> và <code>src/components/{layout,input,dip,output,history,auth,pwa}/</code>. Chịu trách nhiệm nhận ảnh, điều khiển XLA Lab, hiển thị trước/sau, Histogram SVG và văn bản đầu ra.</p>
+          </div>
+          <div class="card">
+            <h4>2. Tầng Nghiệp vụ &amp; XLA (Core Logic) <span class="badge badge--blue">TypeScript thuần</span></h4>
+            <p><code>src/lib/dip/*</code> (Ch.1–Ch.7 trên <code>ImageData</code>), <code>src/lib/image/*</code>, <code>src/lib/export/*</code>, <code>src/lib/i18n/*</code> và các động cơ OCR offline <code>src/lib/ocr/offline-*.ts</code>.</p>
+          </div>
+          <div class="card">
+            <h4>3. Tầng API &amp; Bảo mật Server <span class="badge badge--amber">Next.js Route</span></h4>
+            <p><code>src/app/api/ocr/route.ts</code>, <code>src/app/api/pin/route.ts</code>, <code>src/lib/ocr/gemini-provider.ts</code>, <code>src/lib/auth/pin.ts</code>. Giữ bí mật <code>GEMINI_API_KEY</code> và xác thực <code>APP_ACCESS_PIN</code> phía server.</p>
+          </div>
+          <div class="card">
+            <h4>4. Tầng Lưu trữ &amp; Vận hành <span class="badge badge--green">Offline-Ready</span></h4>
+            <p>IndexedDB (<code>smart-ocr-xla-db</code>), tài nguyên nội bộ <code>public/{tesseract,models/vietocr,ort}/</code>, PWA Service Worker (<code>public/sw.js</code>) và bộ khởi chạy Windows (<code>Mo-SmartOCR.vbs</code>, <code>scripts/*.ps1</code>).</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- BẢNG GIÁO TRÌNH -->
+      <section class="doc-section" id="bang-giao-trinh">
+        <div class="doc-section__header">
+          <h2>Bảng Đối chiếu Kiến thức Giáo trình XLA (Chương 1 → Chương 7)</h2>
+          <span class="badge badge--blue">Theo docs/BAO_CAO_Y_TUONG_VA_DINH_HUONG.md</span>
+        </div>
+        <div class="callout">
+          <strong>Lưu ý trung thực về phạm vi:</strong> Bảng dưới đây trích chính xác mã chương trình tham chiếu (<code>CT ...</code>) được ghi trong báo cáo dự án (<code>docs/BAO_CAO_Y_TUONG_VA_DINH_HUONG.md</code>) và đối chiếu với các hàm thực tế đang tồn tại trong <code>src/lib/dip/</code>. Không tự bịa thêm số trang hay nội dung ngoài codebase.
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Chương &amp; Tham chiếu</th>
+                <th>Kiến thức trong giáo trình</th>
+                <th>Cài đặt thực tế trong repo</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Chương 1</strong><br><em>CT 1.2, 1.3, 1.5, 1.8</em></td>
+                <td>Ma trận điểm ảnh, lấy mẫu, lượng tử hóa, không gian ảnh xám/nhị phân, vùng liên thông 4/8-lân cận</td>
+                <td><code>src/lib/dip/pixel-buffer.ts</code> — <code>rgbaToGray()</code>, <code>grayToRgba()</code>, <code>cloneImageData()</code>, <code>clampByte()</code></td>
+                <td><span class="badge badge--green">Đã cài &amp; đang dùng</span></td>
+              </tr>
+              <tr>
+                <td><strong>Chương 2</strong><br><em>CT 2.11, 2.14, 2.16, 2.17</em></td>
+                <td>Biến đổi Gamma, Histogram, cân bằng Histogram cục bộ (<strong>CLAHE</strong>), ngưỡng Otsu</td>
+                <td><code>src/lib/dip/point.ts</code> — <code>computeHistogram()</code>, <code>applyGammaLut()</code>, <code>applyClahe()</code></td>
+                <td><span class="badge badge--green">Đã cài &amp; đang dùng</span></td>
+              </tr>
+              <tr>
+                <td><strong>Chương 3</strong><br><em>CT 3.1, 3.4, 3.5, 3.8, 3.10</em></td>
+                <td>Tích chập 2D, lọc Gaussian, lọc trung vị (Median), làm sắc nét Unsharp Masking</td>
+                <td><code>src/lib/dip/spatial.ts</code> — <code>applyGaussianBlur()</code>, <code>applyMedianFilter3x3()</code>, <code>applyUnsharpMask()</code></td>
+                <td><span class="badge badge--green">Đã cài &amp; đang dùng</span></td>
+              </tr>
+              <tr>
+                <td><strong>Chương 4</strong><br><em>Giáo trình Ch.4</em></td>
+                <td>Biến đổi Fourier 2D (DFT/FFT), lọc miền tần số</td>
+                <td><em>Chưa cài đặt trong <code>src/lib/dip/</code>.</em> Chỉ phân tích so sánh trong báo cáo và để ở lộ trình mở rộng (khử vân Moiré).</td>
+                <td><span class="badge badge--gray">Phân tích / Roadmap</span></td>
+              </tr>
+              <tr>
+                <td><strong>Chương 5</strong><br><em>CT 5.3, 5.5, 5.7</em></td>
+                <td>Chuyển đổi không gian màu, cân bằng trắng Thế giới xám (<strong>Gray World</strong>), độ sáng cảm nhận</td>
+                <td><code>src/lib/dip/color.ts</code> — <code>applyGrayWorldWhiteBalance()</code>; công thức <code>Y = 0.299R + 0.587G + 0.114B</code></td>
+                <td><span class="badge badge--green">Đã cài &amp; đang dùng</span></td>
+              </tr>
+              <tr>
+                <td><strong>Chương 6</strong><br><em>CT 6.2, 6.4, 6.6, 6.12</em></td>
+                <td>Co/Giãn, Mở/Đóng, khử chiếu sáng không đều, tìm dòng chữ trên trang sách (<em>Ch.6.12</em>)</td>
+                <td><code>src/lib/dip/morphology.ts</code> — <code>erodeGray()</code>, <code>dilateGray()</code>, <code>openGray()</code>, <code>closeGray()</code>, <code>removeUnevenIllumination()</code>; <code>detectTextLineBoxes()</code> ở <code>segmentation.ts</code></td>
+                <td><span class="badge badge--green">Đã cài &amp; đang dùng</span></td>
+              </tr>
+              <tr>
+                <td><strong>Chương 7</strong><br><em>CT 7.1, 7.2, 7.4, 7.5</em></td>
+                <td>Phân ngưỡng Otsu, ngưỡng thích nghi (Adaptive), Canny, ước lượng góc nghiêng (Deskew) &amp; vùng liên thông</td>
+                <td><code>src/lib/dip/segmentation.ts</code> — <code>computeOtsuThreshold()</code>, <code>applyOtsuThreshold()</code>, <code>applyAdaptiveThreshold()</code>, <code>estimateDeskewAngle()</code>, <code>rotateImageDataByAngle()</code>, <code>detectCannyEdges()</code></td>
+                <td><span class="badge badge--green">Đã cài</span><br><small>Lưu ý: <code>detectCannyEdges()</code> có trong code nhưng chưa nối thành công tắc riêng trong <code>runDipPipeline()</code>.</small></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 1. ĐẦU VÀO -->
+      <section class="doc-section" id="dau-vao">
+        <div class="doc-section__header">
+          <h2>1. Đầu vào &amp; Chuẩn hóa Hình học Ảnh</h2>
+          <span class="badge badge--gray">Input &amp; Geometry</span>
+        </div>
+        <p><strong>Thành phần:</strong> <code>ImageDropzone.tsx</code>, <code>CameraModal.tsx</code>, <code>ImageEditor.tsx</code>, <code>src/lib/image/validation.ts</code>, <code>src/lib/image/canvas-utils.ts</code>.</p>
+        <h3>Công đoạn xử lý</h3>
+        <div class="flow-chain">
+          <span class="flow-node">1. Kéo thả / Chọn file / Ctrl+V / Camera WebRTC</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">2. Kiểm tra MIME &amp; dung lượng ≤ 10 MB</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">3. Xoay 90° / Cắt vùng (Crop) trên Canvas</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node flow-node--accent">4. Xuất ImageData gốc cho XLA + tạo Thumbnail</span>
+        </div>
+        <h3>Kiến thức áp dụng</h3>
+        <ul>
+          <li><strong>Kiểm soát dữ liệu đầu vào:</strong> Chỉ chấp nhận <code>image/png</code>, <code>image/jpeg</code>, <code>image/webp</code> và giới hạn <code>MAX_IMAGE_SIZE_BYTES = 10 MB</code> để tránh tràn bộ nhớ trình duyệt khi giải mã pixel.</li>
+          <li><strong>Chuẩn hóa hình học trên HTML5 Canvas:</strong> Cắt bỏ nền thừa (mặt bàn, viền sách) trước khi chạy XLA giúp các phép thống kê toàn ảnh như <strong>Histogram</strong>, <strong>Otsu</strong> và <strong>Gray World</strong> chỉ tính trên đúng vùng có văn bản, tránh sai lệch ngưỡng.</li>
+          <li><strong>Camera WebRTC:</strong> Dùng <code>getUserMedia</code> trong <code>CameraModal.tsx</code> để chụp trực tiếp khung hình tài liệu ngay trên trình duyệt.</li>
+        </ul>
+        <div class="code-block">
+          <div class="code-block__head">
+            <span>src/lib/image/validation.ts</span>
+            <button type="button" class="copy-btn">Chép code</button>
+          </div>
+          <pre><code>export function validateImageFile(file: File): ImageValidationResult {
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) {
+    return { valid: false, errorCode: 'INVALID_FILE' };
+  }
+  if (file.size > MAX_IMAGE_SIZE_BYTES) {
+    return { valid: false, errorCode: 'FILE_TOO_LARGE' };
+  }
+  return { valid: true };
+}</code></pre>
+        </div>
+      </section>
+
+      <!-- 2. PIPELINE XLA -->
+      <section class="doc-section" id="pipeline-xla">
+        <div class="doc-section__header">
+          <h2>2. Pipeline Tiền xử lý XLA — Luồng 8 Bước trong <code>runDipPipeline()</code></h2>
+          <span class="badge badge--blue">src/lib/dip/pipeline.ts</span>
+        </div>
+        <p>
+          Hàm điều phối trung tâm <code>runDipPipeline(input, config)</code> chạy tuần tự theo đúng thứ tự xử lý ảnh số từ màu → hình học → điểm ảnh → lọc không gian → hình thái học → phân đoạn → khoanh dòng chữ, đồng thời đo thời gian chạy (<code>durationMs</code>) và trả về <code>histogramBefore</code> / <code>histogramAfter</code>. <strong>Nhấp vào từng bước bên dưới để xem chi tiết:</strong>
+        </p>
+        <div class="stepper" id="pipelineStepper" role="tablist" aria-label="Các bước pipeline XLA"></div>
+        <div class="step-detail" id="pipelineDetail" role="tabpanel"></div>
+      </section>
+
+      <!-- 2.1 CHI TIẾT CHƯƠNG 1-7 -->
+      <section class="doc-section" id="chuong-xla">
+        <div class="doc-section__header">
+          <h2>2.1. Chi tiết Kiến thức &amp; Code Thực tế Theo Từng Chương XLA</h2>
+          <span class="badge badge--blue">Tự cài đặt trên ImageData</span>
+        </div>
+
+        <details class="chapter" open>
+          <summary><span>Chương 1 — Biểu diễn ảnh số &amp; Chống tràn mức xám (<code>pixel-buffer.ts</code>)</span><span class="badge badge--gray">CT 1.2, 1.3, 1.5, 1.8</span></summary>
+          <div class="chapter__body">
+            <p>Ảnh trên HTML5 Canvas lưu dạng <code>Uint8ClampedArray</code> 4 kênh (R, G, B, A). Tầng XLA tách riêng ma trận 1 kênh mức xám <code>Uint8Array</code> (<code>0..255</code>) để giảm 4 lần lượng dữ liệu phải duyệt và luôn gọi <code>clampByte()</code> sau các phép cộng/nhân cường độ để đảm bảo kết quả nằm đúng miền lượng tử hóa 8-bit.</p>
+          </div>
+        </details>
+
+        <details class="chapter">
+          <summary><span>Chương 2 — Xử lý điểm ảnh: Histogram, Gamma LUT &amp; CLAHE (<code>point.ts</code>)</span><span class="badge badge--gray">CT 2.11, 2.14, 2.16, 2.17</span></summary>
+          <div class="chapter__body">
+            <ul>
+              <li><strong>Gamma LUT (Bảng tra 256 phần tử):</strong> Thay vì tính lũy thừa <code>Math.pow(r/255, gamma)</code> cho từng triệu pixel, tính trước 256 giá trị vào <code>lut[0..255]</code> rồi ánh xạ O(1) cho mỗi pixel.</li>
+              <li><strong>CLAHE (<code>gridSize = 8</code>, mặc định <code>clipLimit = 2.0</code>):</strong> Chia ảnh thành lưới 8×8 ô cục bộ, cắt ngọn Histogram tại <code>limit = round((clipLimit * tilePixels) / 256)</code>, phân phối đều phần dư cho 256 mức xám để không khuếch đại nhiễu vùng nền trắng, sau đó nội suy song tuyến giữa các ô lân cận.</li>
+            </ul>
+            <div class="formula">s = 255 × (r / 255)^γ   |   CLAHE: limit = max(1, round((clipLimit × tilePixels) / 256))</div>
+            <div class="code-block">
+              <div class="code-block__head">
+                <span>src/lib/dip/point.ts</span>
+                <button type="button" class="copy-btn">Chép code</button>
+              </div>
+              <pre><code>export function applyGammaLut(gray: Uint8Array, gamma: number): Uint8Array {
+  const safeGamma = Number.isFinite(gamma) && gamma > 0 ? gamma : 1.0;
+  const lut = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) {
+    lut[i] = clampByte(255 * Math.pow(i / 255, safeGamma));
+  }
+  const out = new Uint8Array(gray.length);
+  for (let i = 0; i < gray.length; i++) {
+    out[i] = lut[gray[i]];
+  }
+  return out;
+}</code></pre>
+            </div>
+          </div>
+        </details>
+
+        <details class="chapter">
+          <summary><span>Chương 3 — Lọc miền không gian: Gaussian, Median 3×3 &amp; Unsharp Masking (<code>spatial.ts</code>)</span><span class="badge badge--gray">CT 3.1, 3.4, 3.5, 3.8, 3.10</span></summary>
+          <div class="chapter__body">
+            <ul>
+              <li><strong>Separable Gaussian Blur:</strong> Tách tích chập 2D thành 2 lượt quét 1D (ngang rồi dọc) để tăng tốc trên trình duyệt.</li>
+              <li><strong>Median 3×3:</strong> Sắp xếp 9 pixel lân cận và lấy giá trị giữa (<code>win[4]</code>) — khử tốt nhiễu muối tiêu/cảm biến mà vẫn giữ biên chữ sắc hơn lọc trung bình.</li>
+              <li><strong>Unsharp Masking:</strong> Lấy chi tiết biên cao tần <code>detail = I - I_blur</code> rồi cộng lại theo hệ số <code>amount</code>.</li>
+            </ul>
+            <div class="formula">I_sharp(x, y) = I(x, y) + amount × [I(x, y) − I_blur(x, y)]</div>
+          </div>
+        </details>
+
+        <details class="chapter">
+          <summary><span>Chương 4 — Xử lý miền tần số (Định hướng mở rộng, chưa cài code)</span><span class="badge badge--gray">Roadmap Phase 2</span></summary>
+          <div class="chapter__body">
+            <p>
+              <strong>Ghi chú chính xác:</strong> Hiện chưa có module FFT 2D trong <code>src/lib/dip/</code>. Trong báo cáo dự án, Chương 4 được dùng để <em>phân tích cơ sở lựa chọn kỹ thuật</em>: với ảnh tài liệu thông thường, lọc không gian tách biến nhanh hơn và ít gây hiệu ứng vòng (ringing) quanh nét chữ hơn lọc tần số lý tưởng. FFT 2D trên Web Worker là hướng mở rộng Phase 2 để khử nhiễu sọc màn hình (Moiré).
+            </p>
+          </div>
+        </details>
+
+        <details class="chapter">
+          <summary><span>Chương 5 — Xử lý ảnh màu: Gray World &amp; Độ sáng cảm nhận (<code>color.ts</code>)</span><span class="badge badge--gray">CT 5.3, 5.5, 5.7</span></summary>
+          <div class="chapter__body">
+            <p>Ảnh chụp sách dưới đèn vàng hoặc giấy ngả màu gây lệch kênh R/G/B. Giả định <strong>Thế giới xám (Gray World)</strong> cân bằng trung bình 3 kênh về cùng mức xám chung <code>avgGray = (meanR + meanG + meanB) / 3</code>. Khi chuyển sang ảnh xám, dùng trọng số cảm nhận độ sáng mắt người:</p>
+            <div class="formula">Y = 0.299 × R + 0.587 × G + 0.114 × B</div>
+          </div>
+        </details>
+
+        <details class="chapter">
+          <summary><span>Chương 6 — Hình thái học: Co/Giãn, Mở/Đóng &amp; Khử chiếu sáng không đều (<code>morphology.ts</code>)</span><span class="badge badge--gray">CT 6.2, 6.4, 6.6, 6.12</span></summary>
+          <div class="chapter__body">
+            <p>
+              Phép <strong>Co (<code>erodeGray</code> — min)</strong> và <strong>Giãn (<code>dilateGray</code> — max)</strong> được cài dạng tách biến 1D ngang + 1D dọc (<code>separableExtremum</code>). Kết hợp thành <strong>Mở (<code>openGray</code>)</strong> xóa nhiễu chấm trắng nhỏ và <strong>Đóng (<code>closeGray</code>)</strong> lấp/nối khe nét đứt.
+            </p>
+            <p>
+              <strong>Khử chiếu sáng không đều (<code>removeUnevenIllumination</code>, mặc định <code>kernelSize = 31</code>):</strong> Tính độ sáng trung bình <code>mean</code> toàn ảnh.
+              Nếu <code>mean &lt; 100</code> (nền tối như bảng đen/UI tối) thì ước lượng nền bằng phép <strong>Mở</strong> rồi lấy <code>gray - bg + mean</code>;
+              nếu <code>mean ≥ 100</code> (trang giấy sáng bị bóng tay/đèn loang lổ) thì ước lượng mặt nền sáng bằng phép <strong>Đóng</strong> rồi <strong>chuẩn hóa bằng phép chia</strong> <code>(gray[i] / max(bg[i], 1)) * 255</code>.
+            </p>
+            <div class="callout callout--warn">
+              <strong>Điểm đã đối chiếu lại trực tiếp từ mã nguồn:</strong> Trong <code>src/lib/dip/morphology.ts</code> (dòng 129–133), nhánh nền sáng hiện dùng công thức chuẩn hóa bằng phép chia <code>(gray[i] / denom) * 255</code> (khác với bản trích cũ dạng phép trừ <code>255 - (bg - gray)</code> từng ghi trong <code>docs/GIAI_THICH_CHI_TIET_TINH_NANG_VA_CODE.md</code>).
+            </div>
+            <div class="code-block">
+              <div class="code-block__head">
+                <span>src/lib/dip/morphology.ts (dòng 119–134)</span>
+                <button type="button" class="copy-btn">Chép code</button>
+              </div>
+              <pre><code>  const out = new Uint8Array(gray.length);
+  if (mean < 100) {
+    // Ảnh nền tối: ước lượng nền tối bằng phép Mở (Opening)
+    const bg = openGray(gray, width, height, kernelSize);
+    for (let i = 0; i < gray.length; i++) {
+      out[i] = clampByte(gray[i] - bg[i] + mean);
+    }
+    return out;
+  }
+
+  const bg = closeGray(gray, width, height, kernelSize);
+  for (let i = 0; i < gray.length; i++) {
+    const denom = Math.max(bg[i], 1);
+    out[i] = clampByte((gray[i] / denom) * 255);
+  }
+  return out;</code></pre>
+            </div>
+          </div>
+        </details>
+
+        <details class="chapter">
+          <summary><span>Chương 7 &amp; 6.12 — Phân đoạn: Otsu, Adaptive (Integral Image), Deskew &amp; Khoanh dòng (<code>segmentation.ts</code>)</span><span class="badge badge--gray">CT 7.1, 7.2, 7.4, 7.5</span></summary>
+          <div class="chapter__body">
+            <ul>
+              <li><strong>Otsu (<code>computeOtsuThreshold</code>):</strong> Duyệt 256 mức ngưỡng tìm <code>t</code> cực đại hóa phương sai liên lớp <code>wB × wF × (mB − mF)²</code> để tự tách nền và chữ.</li>
+              <li><strong>Adaptive Threshold (<code>windowSize = 15</code>, <code>c = 10</code>):</strong> Tiền tính bảng <strong>Ảnh tích phân (Integral Image / Summed-Area Table)</strong> để mỗi pixel tính tổng vùng 15×15 chỉ với 4 phép cộng/trừ O(1) thay vì 225 lần lặp.</li>
+              <li><strong>Auto Deskew (<code>estimateDeskewAngle</code> + <code>rotateImageDataByAngle</code>):</strong> Tối ưu hóa phương sai chiếu ngang để phát hiện góc nghiêng nhỏ và xoay thẳng dòng chữ trước khi xử lý xám.</li>
+              <li><strong>Khoanh vùng dòng chữ (<code>detectTextLineBoxes</code> — Ch.6.12):</strong> Nhị phân hóa chữ, giãn mạnh theo phương ngang (<code>hRadius = 7</code>) và nhẹ theo phương dọc (<code>vRadius = 1</code>) để nối ký tự rời thành dải dòng, sau đó tách khung bao (Bounding Box) bằng vùng liên thông.</li>
+            </ul>
+            <div class="code-block">
+              <div class="code-block__head">
+                <span>src/lib/dip/segmentation.ts (Adaptive Threshold — Integral Image)</span>
+                <button type="button" class="copy-btn">Chép code</button>
+              </div>
+              <pre><code>      const count = (x1 - x0 + 1) * (y1 - y0 + 1);
+      const sum =
+        integral[(y1 + 1) * stride + (x1 + 1)] -
+        integral[y0 * stride + (x1 + 1)] -
+        integral[(y1 + 1) * stride + x0] +
+        integral[y0 * stride + x0];
+      const mean = sum / count;
+      out[row + x] = gray[row + x] > mean - c ? 255 : 0;</code></pre>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- 2.2 PRESET & MINI LAB -->
+      <section class="doc-section" id="preset-lab">
+        <div class="doc-section__header">
+          <h2>2.2. Inspector 5 Preset &amp; Mini XLA Lab Trực quan</h2>
+          <span class="badge badge--blue">Tương tác trực tiếp</span>
+        </div>
+        <h3>5 Preset nhanh trong <code>src/lib/dip/presets.ts</code></h3>
+        <div class="pill-row" id="presetTabs">
+          <button type="button" class="pill-btn active" data-preset="document">Tài liệu rõ nét</button>
+          <button type="button" class="pill-btn" data-preset="original">Ảnh gốc</button>
+          <button type="button" class="pill-btn" data-preset="remove-shadow">Khử bóng đổ</button>
+          <button type="button" class="pill-btn" data-preset="low-light">Thiếu sáng / Mờ</button>
+          <button type="button" class="pill-btn" data-preset="binarize">Trắng đen (Scan)</button>
+        </div>
+        <div id="presetOutput"></div>
+
+        <h3>Mini XLA Lab chạy thật ngay trên trình duyệt (Canvas + Histogram SVG)</h3>
+        <p>
+          Ảnh mẫu dưới đây mô phỏng trang giấy có <strong>đổ bóng chéo</strong> và <strong>nhiễu hạt muối tiêu</strong>. Bật từng thuật toán để xem trực tiếp sự thay đổi của ảnh và biểu đồ Histogram 256 mức xám (tính bằng chính các công thức trong <code>src/lib/dip/</code>).
+        </p>
+        <div class="lab-controls">
+          <label>Gamma: <input type="range" id="labGamma" min="0.4" max="2.0" step="0.05" value="1.0"> <code id="labGammaVal">1.00</code></label>
+          <label><input type="checkbox" id="labMedian"> Median 3×3 (Ch.3)</label>
+          <label><input type="checkbox" id="labShadow" checked> Khử bóng đổ (Ch.6)</label>
+          <label>Phân ngưỡng (Ch.7):
+            <select id="labThreshold">
+              <option value="none">Không</option>
+              <option value="otsu">Otsu</option>
+              <option value="adaptive" selected>Adaptive (15×15, C=10)</option>
+            </select>
+          </label>
+        </div>
+        <div class="lab-grid">
+          <div class="lab-panel">
+            <div class="lab-panel__title"><span>Ảnh gốc (đổ bóng + nhiễu)</span><span>Histogram Trước</span></div>
+            <canvas id="labOriginalCanvas" class="lab-canvas" width="320" height="190"></canvas>
+            <svg id="histBeforeSvg" class="hist-svg" viewBox="0 0 256 100" preserveAspectRatio="none" aria-label="Histogram trước xử lý"></svg>
+          </div>
+          <div class="lab-panel">
+            <div class="lab-panel__title"><span>Sau XLA Lab</span><span>Histogram Sau</span></div>
+            <canvas id="labProcessedCanvas" class="lab-canvas" width="320" height="190"></canvas>
+            <svg id="histAfterSvg" class="hist-svg" viewBox="0 0 256 100" preserveAspectRatio="none" aria-label="Histogram sau xử lý"></svg>
+          </div>
+        </div>
+        <p id="labStats" style="font-size:0.84rem;color:var(--ink-soft);margin-top:0.5rem;"></p>
+      </section>
+
+      <!-- 3. OCR ĐA ĐỘNG CƠ -->
+      <section class="doc-section" id="ocr-da-dong-co">
+        <div class="doc-section__header">
+          <h2>3. Nhận diện Văn bản Đa động cơ (3 Offline + 1 Online)</h2>
+          <span class="badge badge--green">Offline-First + AI Fallback</span>
+        </div>
+        <p>Chọn từng động cơ bên dưới để xem chính xác luồng xử lý, tệp nguồn và điều kiện mạng tương ứng:</p>
+        <div class="pill-row" id="ocrTabs">
+          <button type="button" class="pill-btn active-green" data-engine="tesseract">Offline: Tesseract (Chữ in)</button>
+          <button type="button" class="pill-btn" data-engine="vietocr">Offline: VietOCR ONNX (Viết tay Việt)</button>
+          <button type="button" class="pill-btn" data-engine="trocr">Offline: TrOCR (Viết tay Anh)</button>
+          <button type="button" class="pill-btn" data-engine="gemini">Online: Gemini Vision AI</button>
+        </div>
+        <div class="card" id="ocrFlowOutput"></div>
+
+        <h3>Cầu nối XLA → Chữ viết tay: <code>cropTextLinesFromImageData()</code></h3>
+        <p>Hai mô hình chữ viết tay (<strong>VietOCR</strong> và <strong>TrOCR</strong>) chỉ nhận diện được <strong>1 dòng chữ mỗi lần</strong>. Vì vậy dự án dùng chính <code>detectTextLineBoxes()</code> (Ch.6.12) để tách cả trang giấy thành danh sách các canvas dòng chữ, sắp xếp từ trên xuống dưới / trái sang phải và chừa lề đệm <code>paddingPx = 4</code> nhằm không cắt mất dấu tiếng Việt.</p>
+      </section>
+
+      <!-- 4. XUẤT KẾT QUẢ -->
+      <section class="doc-section" id="xuat-ket-qua">
+        <div class="doc-section__header">
+          <h2>4. Hiển thị, Chỉnh sửa &amp; Xuất Tệp Kết quả</h2>
+          <span class="badge badge--gray">ResultPanel / ExportToolbar</span>
+        </div>
+        <ul>
+          <li><strong>Chỉnh sửa trực tiếp (<code>ResultPanel.tsx</code>):</strong> Hiển thị văn bản sau OCR kèm thông tin model đã chạy và thời gian xử lý (<code>durationMs</code>), cho phép sửa lỗi nhỏ trước khi lưu/xuất.</li>
+          <li><strong>Xuất kết quả (<code>src/lib/export/text-export.ts</code>):</strong> Hỗ trợ sao chép nhanh vào Clipboard và tạo Blob tải xuống định dạng <code>.txt</code> hoặc <code>.md</code> (phù hợp với chế độ <code>structured</code> giữ bảng Markdown của Gemini).</li>
+        </ul>
+      </section>
+
+      <!-- 5. LỊCH SỬ -->
+      <section class="doc-section" id="lich-su">
+        <div class="doc-section__header">
+          <h2>5. Lưu trữ &amp; Tra cứu Lịch sử Cục bộ (IndexedDB)</h2>
+          <span class="badge badge--green">Chạy Offline 100%</span>
+        </div>
+        <p>Dự án chọn <strong>IndexedDB</strong> thay vì <code>localStorage</code> vì <code>localStorage</code> chỉ lưu chuỗi và giới hạn khoảng ~5 MB, không phù hợp khi lưu kèm ảnh thu nhỏ (thumbnail) nén.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Thuộc tính trong <code>src/lib/storage/history-db.ts</code></th><th>Giá trị thực tế</th></tr></thead>
+            <tbody>
+              <tr><td>Tên Database / Phiên bản</td><td><code>smart-ocr-xla-db</code> / version <code>1</code></td></tr>
+              <tr><td>Object Store / KeyPath / Index</td><td><code>history</code> / <code>keyPath: 'id'</code> / index <code>createdAt</code></td></tr>
+              <tr><td>Hàm giao dịch bất đồng bộ</td><td><code>saveHistoryItem()</code>, <code>listHistoryItems(query?)</code>, <code>updateHistoryText()</code>, <code>deleteHistoryItem()</code>, <code>clearHistory()</code></td></tr>
+              <tr><td>Giao diện</td><td><code>HistoryDrawer.tsx</code> — tìm kiếm tức thì theo tên tệp hoặc nội dung, mở lại hoặc xóa từng mục / toàn bộ</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 6. BẢO MẬT PIN -->
+      <section class="doc-section" id="bao-mat-pin">
+        <div class="doc-section__header">
+          <h2>6. Bảo mật Truy cập Tùy chọn (Access PIN Gate)</h2>
+          <span class="badge badge--amber">Bảo vệ Gemini Quota</span>
+        </div>
+        <p>Khi triển khai công khai (ví dụ trên Vercel), biến môi trường <code>APP_ACCESS_PIN</code> giúp khóa chế độ OCR Online để tránh người lạ dùng hết quota Gemini API. Nếu để trống <code>APP_ACCESS_PIN</code>, app mở tự do. Chế độ <strong>Offline hoàn toàn không cần PIN</strong>.</p>
+        <div class="flow-chain">
+          <span class="flow-node">Mở trang → GET /api/pin</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">required: true → PinGateModal</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node">POST /api/pin xác thực</span>
+          <span class="flow-arrow">→</span>
+          <span class="flow-node flow-node--amber">Gửi header x-access-pin khi gọi POST /api/ocr</span>
+        </div>
+        <div class="code-block">
+          <div class="code-block__head">
+            <span>src/lib/auth/pin.ts — So sánh chống timing attack</span>
+            <button type="button" class="copy-btn">Chép code</button>
+          </div>
+          <pre><code>const candidateHash = crypto.createHash('sha256').update(trimmedCandidate).digest();
+const configuredHash = crypto.createHash('sha256').update(configured).digest();
+return crypto.timingSafeEqual(candidateHash, configuredHash);</code></pre>
+        </div>
+      </section>
+
+      <!-- 7. SONG NGỮ -->
+      <section class="doc-section" id="i18n">
+        <div class="doc-section__header">
+          <h2>7. Song ngữ Việt / Anh (i18n)</h2>
+          <span class="badge badge--gray">src/lib/i18n/</span>
+        </div>
+        <p><code>src/app/layout.tsx</code> nạp font <code>Be Vietnam Pro</code>, bọc toàn bộ ứng dụng bằng <code>I18nProvider</code> (<code>src/lib/i18n/index.tsx</code>) và đăng ký Service Worker qua <code>PwaRegistrar</code>. Toàn bộ nhãn thuật ngữ XLA được tách thành 2 từ điển độc lập <code>vi.ts</code> và <code>en.ts</code>, cho phép chuyển nhanh <code>VI / EN</code> ngay trên <code>Header.tsx</code>.</p>
+      </section>
+
+      <!-- 8. OFFLINE VS ONLINE & PWA -->
+      <section class="doc-section" id="offline-online">
+        <div class="doc-section__header">
+          <h2>8. Cơ chế Chạy Offline vs. Online &amp; PWA Service Worker</h2>
+          <span class="badge badge--green">smart-ocr-xla-v3</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tiêu chí</th>
+                <th>Chế độ Offline</th>
+                <th>Chế độ Online (Gemini AI)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Động cơ</strong></td>
+                <td><code>Tesseract.js</code> (chữ in), <code>VietOCR ONNX</code> (viết tay Việt), <code>TrOCR</code> (viết tay Anh)</td>
+                <td><code>GeminiOcrProvider</code> qua Next.js API Route <code>POST /api/ocr</code></td>
+              </tr>
+              <tr>
+                <td><strong>Cần mạng Internet?</strong></td>
+                <td><strong>Không</strong> với Tesseract &amp; VietOCR (đã đặt sẵn trong <code>public/</code>).<br><small>TrOCR cần mạng lần tải đầu để lưu model vào Browser Cache API.</small></td>
+                <td><strong>Có</strong> (tuy nhiên nếu mất mạng giữa chừng, client tự fallback về Tesseract Offline).</td>
+              </tr>
+              <tr>
+                <td><strong>Cần API key / PIN?</strong></td>
+                <td>Không cần</td>
+                <td>Cần <code>GEMINI_API_KEY</code> phía server; <code>APP_ACCESS_PIN</code> là tùy chọn</td>
+              </tr>
+              <tr>
+                <td><strong>XLA Lab &amp; Lịch sử</strong></td>
+                <td colspan="2">Đều chạy 100% cục bộ trên trình duyệt (<code>ImageData</code> + <code>IndexedDB</code>), không gửi ảnh lên server khi chỉ tiền xử lý.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3>Chiến lược Cache của Service Worker (<code>public/sw.js</code>)</h3>
+        <ul>
+          <li><strong>Precache khi cài (<code>CACHE_NAME = 'smart-ocr-xla-v3'</code>):</strong> Lưu sẵn <code>/</code>, <code>/icon.svg</code>, các icon PWA, <code>/tesseract/worker.min.js</code>, <code>vie.traineddata.gz</code>, <code>eng.traineddata.gz</code> và <code>/models/vietocr/vocab.txt</code>.</li>
+          <li><strong>Cache-First:</strong> Áp dụng cho tài nguyên tĩnh và model nặng: <code>/_next/static/</code>, <code>/tesseract/</code>, <code>/models/</code>, <code>/ort/</code>, <code>/icons/</code>, <code>/icon.svg</code>.</li>
+          <li><strong>Network-First fallback Cache:</strong> Áp dụng cho trang HTML (bỏ qua <code>/api/</code> và các origin ngoài). Khi mất mạng, Service Worker trả bản cache của trang hoặc rơi về <code>/</code>.</li>
+        </ul>
+      </section>
+
+      <!-- 9. KHỞI TẠO & DEPLOY -->
+      <section class="doc-section" id="khoi-tao">
+        <div class="doc-section__header">
+          <h2>9. Cách Khởi tạo, Chạy trên Windows &amp; Deploy Vercel</h2>
+          <span class="badge badge--blue">Setup Guide</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h4>Cách 1: Khởi chạy 1 chạm trên Windows <span class="badge badge--green">Khuyên dùng</span></h4>
+            <p>Nhấp đúp <code>Mo-SmartOCR.vbs</code> (gọi ngầm <code>scripts/launch-local.ps1</code>):</p>
+            <ol style="padding-left:1.2rem;margin:0.45rem 0 0;font-size:0.86rem;color:var(--ink-muted);">
+              <li>Kiểm tra <code>node</code>/<code>npm</code> (nếu thiếu hỗ trợ cài qua <code>winget</code>).</li>
+              <li>Tự tạo <code>.env.local</code> từ <code>.env.example</code> nếu chưa có.</li>
+              <li>Lần đầu tự chạy <code>npm install</code> + <code>npm run build</code> (khi thiếu <code>node_modules/.bin/next.cmd</code> hoặc <code>.next/BUILD_ID</code>).</li>
+              <li>Khởi động server production ẩn trên port <code>3000</code> (<code>-H 0.0.0.0 -p 3000</code>).</li>
+              <li>Mở Edge/Chrome chế độ <code>--app=http://localhost:3000</code>.</li>
+            </ol>
+            <p style="margin-top:0.5rem;">Tạo shortcut Desktop: <code>scripts/create-shortcut.ps1</code>. Tắt server ngầm: <code>scripts/Stop-SmartOCR.bat</code>.</p>
+          </div>
+          <div class="card">
+            <h4>Cách 2: Khởi tạo thủ công (Dev / Build) <span class="badge badge--gray">CLI</span></h4>
+            <ol style="padding-left:1.2rem;margin:0.45rem 0 0;font-size:0.86rem;color:var(--ink-muted);">
+              <li>Cài thư viện: <code>npm install</code></li>
+              <li><em>(Tùy chọn AI Online)</em> Copy <code>.env.example</code> → <code>.env.local</code> rồi điền <code>GEMINI_API_KEY</code> và <code>GEMINI_MODEL</code>.</li>
+              <li>Chạy môi trường dev: <code>npm run dev</code></li>
+              <li>Kiểm tra TypeScript, test và build: <code>npx tsc --noEmit</code> → <code>npm test</code> → <code>npm run build</code></li>
+            </ol>
+          </div>
+        </div>
+
+        <h3>Deploy lên Vercel &amp; Cài như App (PWA)</h3>
+        <ul>
+          <li>Import repo GitHub lên Vercel và cấu hình Environment Variables: <code>GEMINI_API_KEY</code>, <code>GEMINI_MODEL</code> (tùy chọn), <code>APP_ACCESS_PIN</code> (tùy chọn).</li>
+          <li>Lưu ý nhỏ: Trong <code>README.md</code> gợi ý mẫu <code>GEMINI_MODEL=gemini-2.5-flash</code> trên Vercel hoặc <code>gemini-3.5-flash-lite</code> trong <code>.env.local</code>; giá trị mặc định trong code <code>gemini-provider.ts</code> hiện là <code>gemini-3.5-flash-lite</code>.</li>
+          <li>Cài PWA qua HTTPS: Android Chrome (<strong>Thêm vào Màn hình chính</strong>), iPhone/iPad Safari (<strong>Chia sẻ → Thêm vào MH chính</strong>), Laptop Edge/Chrome (biểu tượng <strong>Cài đặt ứng dụng</strong> trên thanh địa chỉ).</li>
+        </ul>
+      </section>
+
+      <!-- 10. KIỂM THỬ -->
+      <section class="doc-section" id="kiem-thu">
+        <div class="doc-section__header">
+          <h2>10. Bảng Tổng hợp Chức năng — Module — Kiểm thử (Vitest)</h2>
+          <span class="badge badge--gray">tests/</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nhóm chức năng</th>
+                <th>Thành phần UI</th>
+                <th>Module xử lý / API / Lưu trữ</th>
+                <th>Tệp kiểm thử (Vitest)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. Đầu vào &amp; Chuẩn hóa</strong></td>
+                <td><code>ImageDropzone</code>, <code>CameraModal</code>, <code>ImageEditor</code></td>
+                <td><code>lib/image/validation.ts</code>, <code>canvas-utils.ts</code></td>
+                <td><code>tests/image/validation.test.ts</code>, <code>components.test.tsx</code></td>
+              </tr>
+              <tr>
+                <td><strong>2. XLA Engine &amp; Lab (Ch.1–7)</strong></td>
+                <td><code>PresetBar</code>, <code>DipLabPanel</code>, <code>BeforeAfterSlider</code>, <code>HistogramChart</code></td>
+                <td><code>lib/dip/{pixel-buffer,color,point,spatial,morphology,segmentation,presets,pipeline}.ts</code></td>
+                <td><code>tests/dip/dip-algorithms.test.ts</code>, <code>pipeline.test.ts</code></td>
+              </tr>
+              <tr>
+                <td><strong>3. OCR Đa động cơ</strong></td>
+                <td><code>ExportToolbar</code>, <code>ResultPanel</code>, <code>page.tsx</code></td>
+                <td><code>lib/ocr/{offline-tesseract,offline-vietocr,offline-trocr,line-cropper,provider,gemini-provider,prompts}.ts</code>, <code>api/ocr/route.ts</code></td>
+                <td><code>tests/ocr/prompts.test.ts</code>, <code>route.test.ts</code></td>
+              </tr>
+              <tr>
+                <td><strong>4. Kết quả &amp; Xuất tệp</strong></td>
+                <td><code>ResultPanel</code>, <code>ExportToolbar</code></td>
+                <td><code>lib/export/text-export.ts</code></td>
+                <td><code>tests/export/result-panel.test.tsx</code>, <code>text-export.test.ts</code></td>
+              </tr>
+              <tr>
+                <td><strong>5. Lịch sử cục bộ</strong></td>
+                <td><code>HistoryDrawer</code></td>
+                <td><code>lib/storage/history-db.ts</code> (IndexedDB)</td>
+                <td><code>tests/storage/history-db.test.ts</code></td>
+              </tr>
+              <tr>
+                <td><strong>6. Bảo mật Access PIN</strong></td>
+                <td><code>PinGateModal</code></td>
+                <td><code>api/pin/route.ts</code>, <code>lib/auth/pin.ts</code></td>
+                <td><code>tests/auth/pin.test.ts</code>, <code>tests/ocr/route.test.ts</code></td>
+              </tr>
+              <tr>
+                <td><strong>7. Song ngữ i18n</strong></td>
+                <td><code>Header</code>, <code>layout.tsx</code></td>
+                <td><code>lib/i18n/{index.tsx,vi.ts,en.ts}</code></td>
+                <td><code>tests/i18n/i18n.test.ts</code></td>
+              </tr>
+              <tr>
+                <td><strong>8. PWA &amp; Windows Launcher</strong></td>
+                <td><code>PwaRegistrar</code></td>
+                <td><code>app/manifest.ts</code>, <code>public/sw.js</code>, <code>Mo-SmartOCR.vbs</code>, <code>scripts/*.ps1</code></td>
+                <td>Kiểm chứng qua <code>npm run build</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="page-footer">
+        Tài liệu web tĩnh độc lập cho dự án <strong>SmartOCR XLA</strong> · Mở trực tiếp bằng trình duyệt từ <code>giai-thich-du-an/index.html</code> · Tách riêng 3 file HTML / CSS / Vanilla JS.
+      </footer>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
